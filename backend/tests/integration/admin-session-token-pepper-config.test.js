@@ -50,18 +50,32 @@ const PEPPER_VALIDO =
     "5e2b7f9a1c4d8e306b5a7c9e2f1d4a6b";
 
 /**
+ * env.js resuelve .env desde el cwd, de modo que el hijo
+ * corre junto al propio modulo: ahi no hay .env y dotenv no
+ * restaura el pepper real.
+ */
+const CWD_AISLADO = path.dirname(RUTA_ENV);
+
+/**
+ * JWT_SECRET sintetico: el hijo nunca recibe el secreto real.
+ */
+const JWT_SECRET_TEST =
+    "jwt-secret-sintetico-de-prueba-9f86d081884c7d65";
+
+/**
  * Carga env.js en un hijo y devuelve codigo y salida.
  * La conexion no se abre: env.js no la necesita.
  */
 function cargarEnHijo(pepper) {
     const env = {
         ...process.env,
-        DOTENV_CONFIG_QUIET: "true"
+        DOTENV_CONFIG_QUIET: "true",
+        JWT_SECRET: JWT_SECRET_TEST
     };
 
-    if (pepper === undefined) {
-        delete env.ADMIN_SESSION_TOKEN_PEPPER;
-    } else {
+    delete env.ADMIN_SESSION_TOKEN_PEPPER;
+
+    if (pepper !== undefined) {
         env.ADMIN_SESSION_TOKEN_PEPPER =
             pepper;
     }
@@ -76,7 +90,7 @@ function cargarEnHijo(pepper) {
         {
             env,
             encoding: "utf8",
-            cwd: RAIZ,
+            cwd: CWD_AISLADO,
             timeout: 30000
         }
     );
@@ -147,21 +161,13 @@ test(
             {
                 nombre:
                     "pepper igual a JWT_SECRET",
-                valor: null
+                valor: JWT_SECRET_TEST
             }
         ];
 
         for (const caso of casos) {
 
-            let pepper = caso.valor;
-
-            if (
-                pepper === null
-            ) {
-                pepper =
-                    process.env
-                        .JWT_SECRET;
-            }
+            const pepper = caso.valor;
 
             const r =
                 cargarEnHijo(pepper);
@@ -235,8 +241,7 @@ test(
 
                 assert.ok(
                     !r.salida.includes(
-                        process.env
-                            .JWT_SECRET
+                        JWT_SECRET_TEST
                     ),
                     "el error no puede " +
                     "filtrar JWT_SECRET"
@@ -301,11 +306,12 @@ test(
                 env: {
                     ...process.env,
                     DOTENV_CONFIG_QUIET: "true",
+                    JWT_SECRET: JWT_SECRET_TEST,
                     ADMIN_SESSION_TOKEN_PEPPER:
                         PEPPER_VALIDO
                 },
                 encoding: "utf8",
-                cwd: RAIZ,
+                cwd: CWD_AISLADO,
                 timeout: 30000
             }
         );
