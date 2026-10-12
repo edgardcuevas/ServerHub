@@ -1,5 +1,32 @@
 require("dotenv").config();
 
+/**
+ * El pepper se valida aqui, no en la utilidad, para que un
+ * backend sin secreto refuse arrancar. server.js ya envuelve
+ * la carga en try/catch y hace process.exit(1).
+ */
+const ADMIN_SESSION_PEPPER =
+    process.env.ADMIN_SESSION_TOKEN_PEPPER;
+
+if (
+    typeof ADMIN_SESSION_PEPPER !==
+        "string" ||
+    ADMIN_SESSION_PEPPER.length < 64 ||
+    !/^[a-fA-F0-9]{64,}$/.test(
+        ADMIN_SESSION_PEPPER
+    ) ||
+    ADMIN_SESSION_PEPPER ===
+        process.env.JWT_SECRET
+) {
+
+    console.error(
+        "❌ Configuración de sesión administrativa inválida"
+    );
+
+    process.exit(1);
+
+}
+
 module.exports = {
     PORT: process.env.PORT || 3000,
 
@@ -9,6 +36,9 @@ module.exports = {
     DB_USER: process.env.DB_USER,
     JWT_SECRET: process.env.JWT_SECRET,
     DB_PASSWORD: process.env.DB_PASSWORD,
+
+    ADMIN_SESSION_TOKEN_PEPPER:
+        ADMIN_SESSION_PEPPER,
 
     SSH_HOST: process.env.SSH_HOST,
     SSH_PORT: process.env.SSH_PORT,

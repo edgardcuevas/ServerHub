@@ -662,7 +662,7 @@ test(
             ) {
 
                 await cliente.query(
-                    `INSERT INTO admin_sessions
+                    `INSERT INTO ` + TABLA + `
                         (
                             user_id,
                             server_id,

@@ -65,6 +65,13 @@ const {
     "admin-session.service"
 );
 
+const {
+    hashAdminSessionToken
+} = require(
+    "../../src/utils/" +
+    "admin-session-token.util"
+);
+
 const TEST_DATABASE_NAME =
     "serverhub_test";
 
@@ -312,7 +319,7 @@ async function getSessionSnapshot(
         await pool.query(
             `
             SELECT
-                token,
+                token_hash,
                 expires_at::text AS expires_at,
                 created_at::text AS created_at
             FROM admin_sessions
@@ -369,19 +376,21 @@ async function createSessionFixture(
             (
                 user_id,
                 server_id,
-                token,
+                token_hash,
                 expires_at,
                 created_at
             )
             VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, token
+            RETURNING id
             `,
             [
                 options.userId,
                 options.serverId,
-                crypto
-                    .randomBytes(32)
-                    .toString("hex"),
+                hashAdminSessionToken(
+                    crypto
+                        .randomBytes(32)
+                        .toString("hex")
+                ),
                 options.expiresAt,
                 options.createdAt
             ]

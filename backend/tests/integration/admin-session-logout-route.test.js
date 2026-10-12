@@ -66,6 +66,13 @@ const {
     "admin-session.service"
 );
 
+const {
+    hashAdminSessionToken
+} = require(
+    "../../src/utils/" +
+    "admin-session-token.util"
+);
+
 const TEST_DATABASE_NAME =
     "serverhub_test";
 
@@ -210,9 +217,11 @@ async function getSessionCountByToken(
             `
             SELECT count(*)::int AS total
             FROM admin_sessions
-            WHERE token = $1
+            WHERE token_hash = $1
             `,
-            [token]
+            [
+                hashAdminSessionToken(token)
+            ]
         );
 
     return result.rows[0].total;

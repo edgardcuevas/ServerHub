@@ -1,11 +1,16 @@
-const crypto = require("crypto");
-
 const pool = require("../config/db");
 
 const {
     createAuditLog
 } = require(
     "./audit.service"
+);
+
+const {
+    generateAdminSessionToken,
+    hashAdminSessionToken
+} = require(
+    "../utils/admin-session-token.util"
 );
 
 /**
@@ -20,8 +25,8 @@ const UNIQUE_VIOLATION_CODE =
 const USER_SERVER_UNIQUE =
     "admin_sessions_user_server_key";
 
-const TOKEN_UNIQUE =
-    "admin_sessions_token_key";
+const TOKEN_HASH_UNIQUE =
+    "admin_sessions_token_hash_key";
 
 /**
  * Mensajes seguros para una colision. No incluyen el nombre
@@ -110,8 +115,10 @@ async function createAdminSession(
             deleteResult.rowCount;
 
         const token =
-            crypto.randomBytes(32)
-                .toString("hex");
+            generateAdminSessionToken();
+
+        const tokenHash =
+            hashAdminSessionToken(token);
 
         const expiresAt =
             new Date(
@@ -122,18 +129,10 @@ async function createAdminSession(
             );
 
         /**
-         * absolute_expires_at lo calcula PostgreSQL con la
-         * misma base de reloj que created_at, en lugar de
-         * sumarle 2 horas en JavaScript: asi el limite
-         * absoluto de la auditoria coincide con el que
-         * aplica refreshAdminSession, sin depender de la zona
-         * horaria de Node ni del redondeo de un Date.
-         *
-         * Se listan las columnas en vez de usar RETURNING *
-         * para dejar el contrato explicito. token sigue
-         * devolviendose porque createServerAdminSession lo
-         * entrega al cliente en su respuesta; lo que no se
-         * hace es llevarlo a la auditoria.
+         * Solo se persiste el HMAC. El RETURNING excluye
+         * token_hash a proposito: la fila devuelta por
+         * PostgreSQL no lleva ninguna credencial y el token
+         * original se agrega despues, en memoria.
          */
         const result =
             await client.query(
@@ -142,7 +141,7 @@ async function createAdminSession(
                 (
                     user_id,
                     server_id,
-                    token,
+                    token_hash,
                     expires_at
                 )
                 VALUES
@@ -156,7 +155,6 @@ async function createAdminSession(
                     id,
                     user_id,
                     server_id,
-                    token,
                     expires_at,
                     created_at,
                     created_at
@@ -166,13 +164,16 @@ async function createAdminSession(
                 [
                     userId,
                     serverId,
-                    token,
+                    tokenHash,
                     expiresAt
                 ]
             );
 
         const session =
-            result.rows[0];
+            {
+                ...result.rows[0],
+                token
+            };
 
         await createAuditLog(
             "ADMIN_SESSION_CREATED",
@@ -256,7 +257,7 @@ function normalizeSessionCreationError(error) {
 
     if (
         error.constraint ===
-        TOKEN_UNIQUE
+        TOKEN_HASH_UNIQUE
     ) {
 
         return new Error(
@@ -280,17 +281,22 @@ async function validateAdminSession(
     const result =
         await pool.query(
             `
-            SELECT *
+            SELECT
+                id,
+                user_id,
+                server_id,
+                expires_at,
+                created_at
             FROM admin_sessions
             WHERE user_id = $1
             AND server_id = $2
-            AND token = $3
+            AND token_hash = $3
             AND expires_at > CURRENT_TIMESTAMP
             `,
             [
                 userId,
                 serverId,
-                token
+                hashAdminSessionToken(token)
             ]
         );
 
@@ -367,7 +373,7 @@ async function refreshAdminSession(
                 )
                 WHERE user_id = $1
                 AND server_id = $2
-                AND token = $3
+                AND token_hash = $3
                 AND expires_at > CURRENT_TIMESTAMP
                 AND created_at + INTERVAL '2 hours'
                     > CURRENT_TIMESTAMP
@@ -384,7 +390,7 @@ async function refreshAdminSession(
                 [
                     userId,
                     serverId,
-                    token
+                    hashAdminSessionToken(token)
                 ]
             );
 
@@ -495,7 +501,7 @@ async function deleteAdminSession(
                 FROM admin_sessions
                 WHERE user_id = $1
                 AND server_id = $2
-                AND token = $3
+                AND token_hash = $3
                 RETURNING
                     id,
                     user_id,
@@ -506,7 +512,7 @@ async function deleteAdminSession(
                 [
                     userId,
                     serverId,
-                    token
+                    hashAdminSessionToken(token)
                 ]
             );
 

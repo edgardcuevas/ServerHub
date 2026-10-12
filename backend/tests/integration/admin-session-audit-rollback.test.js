@@ -63,6 +63,12 @@ const {
     "../../src/services/admin-session.service"
 );
 
+const {
+    hashAdminSessionToken
+} = require(
+    "../../src/utils/admin-session-token.util"
+);
+
 const TEST_DATABASE_NAME =
     "serverhub_test";
 
@@ -204,8 +210,8 @@ test(
             await client.query(
                 `
                 INSERT INTO admin_sessions
-                    (user_id, server_id, token,
-                     expires_at)
+                    (user_id, server_id,
+                     token_hash, expires_at)
                 VALUES
                     ($1, $2, $3,
                      CURRENT_TIMESTAMP
@@ -214,7 +220,9 @@ test(
                 [
                     raiz.userId,
                     raiz.serverId,
-                    "d".repeat(64)
+                    hashAdminSessionToken(
+                        "d".repeat(64)
+                    )
                 ]
             );
 
@@ -286,25 +294,32 @@ test(
 
         /**
          * Sesion previa, creada y confirmada con
-         * normalidad.
+         * normalidad. El token se conserva aparte porque
+         * la tabla ya no lo guarda y el rollback se
+         * comprueba validandolo contra el servicio.
          */
+        const tokenPrevio =
+            "1".repeat(64);
+
         const previa =
             await client.query(
                 `
                 INSERT INTO admin_sessions
-                    (user_id, server_id, token,
-                     expires_at)
+                    (user_id, server_id,
+                     token_hash, expires_at)
                 VALUES
                     ($1, $2, $3,
                      CURRENT_TIMESTAMP
                         + INTERVAL '15 minutes')
                 RETURNING
-                    id, token, expires_at
+                    id, expires_at
                 `,
                 [
                     raiz.userId,
                     raiz.serverId,
-                    "1".repeat(64)
+                    hashAdminSessionToken(
+                        tokenPrevio
+                    )
                 ]
             );
 
@@ -338,8 +353,8 @@ test(
             await client.query(
                 `
                 INSERT INTO admin_sessions
-                    (user_id, server_id, token,
-                     expires_at)
+                    (user_id, server_id,
+                     token_hash, expires_at)
                 VALUES
                     ($1, $2, $3,
                      CURRENT_TIMESTAMP
@@ -348,7 +363,9 @@ test(
                 [
                     raiz.userId,
                     raiz.serverId,
-                    "2".repeat(64)
+                    hashAdminSessionToken(
+                        "2".repeat(64)
+                    )
                 ]
             );
 
@@ -390,7 +407,7 @@ test(
             await validateAdminSession(
                 raiz.userId,
                 raiz.serverId,
-                sesionPrevia.token
+                tokenPrevio
             );
 
         assert.ok(
@@ -453,8 +470,8 @@ test(
             await getTestPool().query(
                 `
                 INSERT INTO admin_sessions
-                    (user_id, server_id, token,
-                     expires_at)
+                    (user_id, server_id,
+                     token_hash, expires_at)
                 VALUES
                     ($1, $2, $3,
                      CURRENT_TIMESTAMP
@@ -465,7 +482,9 @@ test(
                 [
                     raiz.userId,
                     raiz.serverId,
-                    "3".repeat(64)
+                    hashAdminSessionToken(
+                        "3".repeat(64)
+                    )
                 ]
             );
 
@@ -563,22 +582,30 @@ test(
     "el rollback de un cierre restituye la sesión",
     async () => {
 
+        // La tabla ya no guarda el token: se conserva
+        // aparte para comprobar la validacion tras el
+        // rollback.
+        const tokenSesion =
+            "4".repeat(64);
+
         const alta =
             await getTestPool().query(
                 `
                 INSERT INTO admin_sessions
-                    (user_id, server_id, token,
-                     expires_at)
+                    (user_id, server_id,
+                     token_hash, expires_at)
                 VALUES
                     ($1, $2, $3,
                      CURRENT_TIMESTAMP
                         + INTERVAL '15 minutes')
-                RETURNING id, token
+                RETURNING id
                 `,
                 [
                     raiz.userId,
                     raiz.serverId,
-                    "4".repeat(64)
+                    hashAdminSessionToken(
+                        tokenSesion
+                    )
                 ]
             );
 
@@ -651,7 +678,7 @@ test(
             await validateAdminSession(
                 raiz.userId,
                 raiz.serverId,
-                sesion.token
+                tokenSesion
             ),
             "y debe seguir validando"
         );
@@ -703,8 +730,8 @@ test(
             await t1.query(
                 `
                 INSERT INTO admin_sessions
-                    (user_id, server_id, token,
-                     expires_at)
+                    (user_id, server_id,
+                     token_hash, expires_at)
                 VALUES
                     ($1, $2, $3,
                      CURRENT_TIMESTAMP
@@ -714,7 +741,9 @@ test(
                 [
                     raiz.userId,
                     raiz.serverId,
-                    "5".repeat(64)
+                    hashAdminSessionToken(
+                        "5".repeat(64)
+                    )
                 ]
             );
 
@@ -724,9 +753,13 @@ test(
                         `
                         SELECT id
                         FROM admin_sessions
-                        WHERE token = $1
+                        WHERE token_hash = $1
                         `,
-                        ["5".repeat(64)]
+                        [
+                            hashAdminSessionToken(
+                                "5".repeat(64)
+                            )
+                        ]
                     )
                 ).rows[0].id;
 

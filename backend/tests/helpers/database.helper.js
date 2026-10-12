@@ -38,6 +38,16 @@ const crypto =
 process.env.DOTENV_CONFIG_QUIET =
     "true";
 
+/**
+ * Pepper de pruebas: fijo, no secreto y distinto de
+ * JWT_SECRET. Se fija antes de cualquier require de codigo
+ * productivo para que las pruebas nunca lean el pepper real
+ * de .env. 64 hex cumple la politica de longitud.
+ */
+process.env.ADMIN_SESSION_TOKEN_PEPPER =
+    "9f86d081884c7d659a2feaa0c55ad015" +
+    "a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
 require("dotenv").config({
     path: path.resolve(
         __dirname,

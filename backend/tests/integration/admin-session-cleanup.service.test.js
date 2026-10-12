@@ -70,6 +70,12 @@ const {
     "../../src/services/audit.service"
 );
 
+const {
+    hashAdminSessionToken
+} = require(
+    "../../src/utils/admin-session-token.util"
+);
+
 const TEST_DATABASE_NAME =
     "serverhub_test";
 
@@ -283,11 +289,11 @@ async function insertarSesion(
         await pool.query(
             `
             INSERT INTO admin_sessions
-                (user_id, server_id, token,
-                 expires_at)
+                (user_id, server_id,
+                 token_hash, expires_at)
             VALUES
                 ($1, $2, $3, ` + caducidad + `)
-            RETURNING id, token, expires_at
+            RETURNING id, expires_at
             `,
             parametros
         );
@@ -600,15 +606,12 @@ pruebaDeLimpieza(
             await client.query(
                 `
                 INSERT INTO admin_sessions
-                    (user_id, server_id, token,
-                     expires_at)
+                    (user_id, server_id,
+                     token_hash, expires_at)
                 SELECT
                     $1,
                     s.id,
-                    repeat('b', 56)
-                        || lpad(
-                            s.id::text, 8, '0'
-                        ),
+                    h.hash,
                     CURRENT_TIMESTAMP
                         - make_interval(hours => 24)
                         + make_interval(
@@ -621,11 +624,23 @@ pruebaDeLimpieza(
                 ) WITH ORDINALITY
                     AS o(desplaz, ord)
                     ON s.ord = o.ord
+                JOIN unnest($3::text[])
+                    WITH ORDINALITY
+                        AS h(hash, ord)
+                    ON h.ord = s.ord
                 RETURNING id, expires_at
                 `,
                 [
                     userId,
-                    servidores
+                    servidores,
+                    [
+                        "b".repeat(63) + "1",
+                        "b".repeat(63) + "2",
+                        "b".repeat(63) + "3"
+                    ].map(
+                        t =>
+                            hashAdminSessionToken(t)
+                    )
                 ]
             );
 

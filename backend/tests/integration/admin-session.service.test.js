@@ -78,6 +78,12 @@ const {
     "../../src/services/admin-session.service"
 );
 
+const {
+    hashAdminSessionToken
+} = require(
+    "../../src/utils/admin-session-token.util"
+);
+
 const TEST_DATABASE_NAME =
     "serverhub_test";
 
@@ -243,6 +249,11 @@ async function getSessionRowById(
 
 }
 
+/**
+ * Cuenta por token_hash. La tabla ya no guarda el token,
+ * asi que el helper hashea con la misma utilidad que usa el
+ * servicio.
+ */
 async function getSessionCountByToken(
     token
 ) {
@@ -255,9 +266,11 @@ async function getSessionCountByToken(
             `
             SELECT count(*)::int AS total
             FROM admin_sessions
-            WHERE token = $1
+            WHERE token_hash = $1
             `,
-            [token]
+            [
+                hashAdminSessionToken(token)
+            ]
         );
 
     return result.rows[0].total;
@@ -351,6 +364,10 @@ async function createExpiredSession(
     const pool =
         getTestPool();
 
+    const token =
+        crypto.randomBytes(32)
+            .toString("hex");
+
     const result =
         await pool.query(
             `
@@ -358,18 +375,16 @@ async function createExpiredSession(
             (
                 user_id,
                 server_id,
-                token,
+                token_hash,
                 expires_at
             )
             VALUES ($1, $2, $3, $4)
-            RETURNING id, token
+            RETURNING id
             `,
             [
                 userId,
                 serverId,
-                crypto
-                    .randomBytes(32)
-                    .toString("hex"),
+                hashAdminSessionToken(token),
                 new Date(
                     Date.now() -
                     60 * 60 * 1000
@@ -379,7 +394,12 @@ async function createExpiredSession(
 
     trackSession(result.rows[0].id);
 
-    return result.rows[0];
+    // La tabla guarda el hash, asi que el token se
+    // devuelve aparte para poder validar la sesion.
+    return {
+        ...result.rows[0],
+        token
+    };
 
 }
 
@@ -395,6 +415,10 @@ async function createSessionFixture(
     const pool =
         getTestPool();
 
+    const token =
+        crypto.randomBytes(32)
+            .toString("hex");
+
     const result =
         await pool.query(
             `
@@ -402,19 +426,19 @@ async function createSessionFixture(
             (
                 user_id,
                 server_id,
-                token,
+                token_hash,
                 expires_at,
                 created_at
             )
             VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, token
+            RETURNING id
             `,
             [
                 options.userId,
                 options.serverId,
-                crypto
-                    .randomBytes(32)
-                    .toString("hex"),
+                hashAdminSessionToken(
+                    token
+                ),
                 options.expiresAt,
                 options.createdAt
             ]
@@ -422,7 +446,10 @@ async function createSessionFixture(
 
     trackSession(result.rows[0].id);
 
-    return result.rows[0];
+    return {
+        ...result.rows[0],
+        token
+    };
 
 }
 
@@ -472,8 +499,7 @@ async function getSessionInstants(
             `
             SELECT
                 expires_at::text AS expires_at,
-                created_at::text AS created_at,
-                token
+                created_at::text AS created_at
             FROM admin_sessions
             WHERE id = $1
             `,
@@ -1052,14 +1078,17 @@ test(
 
         assert.ok(renovada);
 
-        const despues =
-            await getSessionInstants(
-                nueva.id
-            );
-
-        assert.equal(
-            despues.token,
-            nueva.token,
+        /**
+         * El refresh no rota el token. La tabla ya no lo
+         * guarda, asi que se comprueba que el mismo token
+         * sigue validando tras la renovacion.
+         */
+        assert.ok(
+            await validateAdminSession(
+                user.id,
+                server.id,
+                nueva.token
+            ),
             "el refresh no rota el token"
         );
 
@@ -1198,9 +1227,16 @@ test(
             server.id
         );
 
+        /**
+         * La sesion validada no lleva token ni token_hash:
+         * la tabla no los guarda y la respuesta tampoco debe
+         * exponerlos.
+         */
         assert.equal(
-            validada.token,
-            session.token
+            validada.token, undefined
+        );
+        assert.equal(
+            validada.token_hash, undefined
         );
 
     }
@@ -2068,9 +2104,14 @@ test(
             antes.expires_at
         );
 
-        assert.equal(
-            despues.token,
-            session.token
+        assert.ok(
+            await validateAdminSession(
+                user.id,
+                server.id,
+                session.token
+            ),
+            "un refresh fallido no invalida " +
+            "la sesion ni su token"
         );
 
     }
@@ -2403,9 +2444,17 @@ test(
                 "cada renovacion no debe retroceder"
             );
 
-            assert.equal(
-                ahora.token,
-                session.token
+            /**
+             * El token no rota entre renovaciones: el
+             * mismo sigue validando.
+             */
+            assert.ok(
+                await validateAdminSession(
+                    user.id,
+                    server.id,
+                    session.token
+                ),
+                "el token sobrevive a la renovacion"
             );
 
             ultima = ahora;

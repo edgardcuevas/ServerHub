@@ -57,6 +57,12 @@ const {
     "../../src/services/admin-session.service"
 );
 
+const {
+    hashAdminSessionToken
+} = require(
+    "../../src/utils/admin-session-token.util"
+);
+
 const TEST_DATABASE_NAME =
     "serverhub_test";
 
@@ -187,8 +193,12 @@ async function insertarSesion(
     const parametros = [
         userId,
         serverId,
-        "j".repeat(56) +
-            String(serverId).padStart(8, "0")
+        hashAdminSessionToken(
+            "a".repeat(56) +
+                String(serverId)
+                    .toString(16)
+                    .padStart(8, "0")
+        )
     ];
 
     if (!esActiva) {
@@ -199,8 +209,8 @@ async function insertarSesion(
         await getTestPool().query(
             `
             INSERT INTO admin_sessions
-                (user_id, server_id, token,
-                 expires_at)
+                (user_id, server_id,
+                 token_hash, expires_at)
             VALUES
                 ($1, $2, $3, ` + caducidad + `)
             RETURNING id
