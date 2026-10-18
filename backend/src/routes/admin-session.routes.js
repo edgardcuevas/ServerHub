@@ -31,6 +31,12 @@ const {
     "admin-session-rate-limit.middleware"
 );
 
+const {
+    validateIdParams
+} = require(
+    "../middlewares/validate-params.middleware"
+);
+
 const adminSessionRateLimit =
     createAdminSessionRateLimit();
 
@@ -39,6 +45,15 @@ const adminSessionRateLimit =
  * incluye req.user.id. Si fuera antes, las peticiones sin
  * JWT consumirian la cuota de un usuario autenticado.
  */
+/**
+ * Valida el :id de las tres rutas de este router. Sin esto, un
+ * "abc" llega hasta PostgreSQL y vuelve como 500 con el error
+ * de tipo en la respuesta.
+ */
+router.use(
+    validateIdParams()
+);
+
 router.post(
     "/:id/admin-session",
     authenticate,

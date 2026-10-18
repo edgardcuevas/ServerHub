@@ -1,5 +1,6 @@
-const express = require("express");
+﻿const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
 
 const serverRoutes = require("./routes/server.routes");
 const authRoutes = require("./routes/auth.routes");
@@ -38,6 +39,40 @@ const uploadStreamRoutes =
     );
 
 const app = express();
+
+/**
+ * helmet va primero, antes de CORS y de las rutas, para que sus
+ * cabeceras no se puedan quitar.
+ *
+ * HSTS y upgrade-insecure-requests solo se activan en produccion:
+ * son irreversibles. Si HSTS se activase por error en un dominio
+ * real de pruebas, el navegador lo recordaria y dejaria de aceptar
+ * http aunque el servidor dejara de enviarlo.
+ *
+ * Que cabecera envia cada una: DOCUMENTACION.md.
+ */
+const esProduccion =
+    process.env.NODE_ENV ===
+    "production";
+
+app.use(
+    helmet({
+        strictTransportSecurity:
+            esProduccion
+                ? undefined
+                : false,
+        contentSecurityPolicy: {
+            directives: {
+                ...helmet.contentSecurityPolicy
+                    .getDefaultDirectives(),
+                "upgrade-insecure-requests":
+                    esProduccion
+                        ? []
+                        : null
+            }
+        }
+    })
+);
 
 app.use(cors({
     origin: process.env.FRONTEND_URL || "http://localhost:5173",

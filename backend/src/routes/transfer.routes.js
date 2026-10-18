@@ -1,4 +1,4 @@
-const express =
+﻿const express =
     require("express");
 
 const router =
@@ -31,6 +31,12 @@ const {
     "../middlewares/transfer-admin-session.middleware"
 );
 
+const {
+    validateIdParams
+} = require(
+    "../middlewares/validate-params.middleware"
+);
+
 /*
  * DOWNLOAD
  */
@@ -38,6 +44,7 @@ const {
 router.post(
     "/:id/download",
     authenticate,
+    validateIdParams(),
     requireAdminSession,
     createDownloadTransfer
 );
@@ -56,6 +63,7 @@ router.get(
 router.post(
     "/:id/upload",
     authenticate,
+    validateIdParams(),
     requireAdminSession,
     createUploadTransfer
 );

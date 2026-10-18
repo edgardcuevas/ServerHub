@@ -9,7 +9,9 @@
     "test": "node --test",
     "test:unit": "node --test \"tests/unit/**/*.test.js\"",
     "test:integration": "node --test \"tests/integration/**/*.test.js\"",
-    "test:coverage": "node --test --experimental-test-coverage"
+    "test:coverage": "node --test --experimental-test-coverage",
+    "lint:comments": "node scripts/check-comments.js",
+    "test:e2e": "node scripts/e2e-validacion.js"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +23,7 @@
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.0",
+    "helmet": "^8.3.0",
     "joi": "^18.2.3",
     "jsonwebtoken": "^9.0.3",
     "node-cron": "^4.6.0",

@@ -18,18 +18,6 @@ const {
     "../services/technology-catalog.service"
 );
 
-const getServerInfo = (req, res) => {
-    res.json({
-        nombre: "Mi VPS",
-        sistema: "Ubuntu 24.04",
-        cpu: "2 vCPU",
-        memoria: "4 GB",
-        almacenamiento: "80 GB",
-        estado: "En línea"
-    });
-};
-
-
 async function createServer(req, res) {
     try {
 
@@ -813,7 +801,6 @@ async function getTechnologyDiscovery(
 }
 module.exports = {
     getHealth,
-    getServerInfo,
     getLatestMetrics,
     createServer,
     getServers,

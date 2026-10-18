@@ -1,4 +1,4 @@
-const pool = require("../config/db");
+﻿const pool = require("../config/db");
 
 async function createCommand(
     agentId,
@@ -130,91 +130,58 @@ async function completeCommand(
 
 }
 
+/**
+ * Toma comandos pendientes y los marca IN_PROGRESS en una sola
+ * sentencia.
+ *
+ * Antes eran tres: BEGIN, SELECT ... FOR UPDATE, UPDATE y COMMIT.
+ * El agente la llama cada segundo. UPDATE ... RETURNING es
+ * atomico por si solo, y las filas ya vuelven con el estado
+ * nuevo.
+ *
+ * SKIP LOCKED evita que dos llamadas simultaneas del mismo
+ * agente se bloqueen: la segunda salta las filas ya tomadas.
+ */
 async function getPendingCommands(
     agentId,
     limit = 5
 ) {
 
-    const client =
-        await pool.connect();
-
-    try {
-
-        await client.query(
-            "BEGIN"
-        );
-
-        const result =
-            await client.query(
-                `
-                SELECT *
+    const result =
+        await pool.query(
+            `
+            UPDATE agent_commands AS c
+            SET status = 'IN_PROGRESS'
+            WHERE c.id IN (
+                SELECT id
                 FROM agent_commands
                 WHERE agent_id = $1
                 AND status = 'PENDING'
                 ORDER BY id ASC
                 LIMIT $2
-                FOR UPDATE
-                `,
-                [
-                    agentId,
-                    limit
-                ]
-            );
-
-        const commands =
-            result.rows;
-
-        if (
-            commands.length === 0
-        ) {
-
-            await client.query(
-                "COMMIT"
-            );
-
-            return [];
-
-        }
-
-        await client.query(
-            `
-            UPDATE agent_commands
-            SET status = 'IN_PROGRESS'
-            WHERE id = ANY($1)
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING c.*
             `,
             [
-                commands.map(
-                    c => c.id
-                )
+                agentId,
+                limit
             ]
         );
 
-        commands.forEach(
-            command => {
-                command.status =
-                    "IN_PROGRESS";
-            }
-        );
-
-        await client.query(
-            "COMMIT"
-        );
-
-        return commands;
-
-    } catch (error) {
-
-        await client.query(
-            "ROLLBACK"
-        );
-
-        throw error;
-
-    } finally {
-
-        client.release();
-
-    }
+    /**
+     * UPDATE ... RETURNING no garantiza el orden en que devuelve
+     * las filas, aunque el SELECT de dentro este ordenado. El
+     * agente las ejecuta en el orden recibido, asi que se ordena
+     * aqui.
+     *
+     * Que se ordene en JavaScript y no en SQL no es solo
+     * comodo: asi el orden no depende de como interprete el
+     * planificador la sentencia.
+     */
+    return result.rows.sort(
+        (a, b) => a.id - b.id
+    );
 
 }
 

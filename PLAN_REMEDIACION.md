@@ -1,0 +1,762 @@
+﻿# Plan de Remediación — ServerHub
+
+> **Este archivo es la fuente de verdad del trabajo.** Cualquier agente que lo lea debe poder
+> continuar el trabajo sin contexto previo. Actualiza las casillas y el registro al final.
+
+---
+
+## 1. Contexto del proyecto
+
+ServerHub centraliza registro, monitoreo y administración remota de servidores.
+
+| Componente | Stack | Ubicación |
+|---|---|---|
+| Frontend | React 19, Vite 8, React Router 7 | `frontend/` |
+| Backend | Node.js CommonJS, Express 5, PostgreSQL (`pg`) | `backend/` |
+| Agente | Node.js, Axios, systeminformation | `serverhub-agent/` |
+
+** communicated por HTTP REST con polling.** No hay WebSocket ni SSE.
+
+### Estado actual (auditoría 2026-10-17)
+
+| Categoría | Nota |
+|---|---|
+| Seguridad | 6/10 |
+| Escalabilidad | 4/10 |
+| Funcionalidad | 7/10 |
+| Calidad / mantenibilidad | 5.5/10 |
+| Desplegabilidad | 3/10 |
+| **Global** | **6/10** |
+
+### Fortalezas a preservar (NO romper)
+
+- El módulo de **sesiones administrativas** (`backend/src/services/admin-session.service.js`) es
+  trabajo de seguridad de nivel profesional: tokens con HMAC+pepper, una sesión activa por
+  usuario+servidor garantizada por `UNIQUE`, transacciones, auditoría atómica, límite absoluto
+  de 2h. **Tiene ~14.000 líneas de tests.** Cualquier cambio aquí es de alto riesgo.
+- Anti-inyección de comandos correctamente implementado en el agente:
+  `spawn(shell:false)` con allowlist, `execFile` con arrays de argumentos, validación de
+  nombres de servicio por regex.
+- Todo el SQL está parametrizado (`$1`).
+- Rate limiting bien construido (patrón a replicar en Fase 0).
+
+---
+
+## 2. Regla de completitud
+
+> **Una tarea se marca `[x]` SOLO si cumple los TRES criterios:**
+
+1. **Pasa las pruebas** — se ejecutó el comando de verificación indicado y salió en verde.
+2. **No rompe nada de lo ya existente** — el baseline de la sección 3 sigue igual o mejor.
+3. **Queda documentado de forma breve y clara** — ver la sección 2.1. Breve es un requisito,
+   no un matiz: un comentario que nadie lee por largo no documenta nada.
+
+Si solo cumple 1 o 2, **no se marca**. Se anota el bloqueo en la tarea.
+
+### 2.1 · Qué significa "documentado de forma breve y clara"
+
+Documentar **no** es escribir mucho. Es escribir lo justo para que otra persona entienda
+por qué, en poco tiempo.
+
+**Reglas:**
+
+1. **Explica el porqué, nunca el qué.** El código ya dice lo que hace. Si un comentario
+   Could explicar what the code says, it is redundant.
+2. **Máximo 6 líneas** por bloque de comentario. Si necesitas más, es que estás
+   escribiendo un documento: ese va a `DOCUMENTACION.md`.
+3. **No repitas** lo que ya está dicho en otro sitio: ni en la documentación, ni en otro
+   comentario, ni en el nombre de la función.
+4. **Lenguaje llano.** Frases cortas. Sin jerga que solo entienda quien escribió el código.
+5. **Objetivo medible: ≤ 20% de líneas de comentario** sobre el total del fichero.
+
+**Correcto:**
+
+```js
+/**
+ * bcrypt está diseñado para tardar ~100 ms. Si el correo no
+ * existiera y devolviéramos el error aquí, esa petición sería
+ * mediblemente más rápida y delataría qué correos hay
+ * registrados. Por eso el caso "no existe" compara contra un
+ * hash descartable y hace el mismo trabajo.
+ */
+```
+
+**Incorrecto** (esto es lo que había, y sobra en su mayor parte):
+
+```js
+/**
+ * Hash bcrypt de un valor que nadie posee.
+ *
+ * Existe para que login ejecute SIEMPRE un bcrypt.compare, incluso
+ * cuando el correo no existe en la base. Ver la explicación en la
+ * función login.
+ *
+ * - No es la contraseña de ningún usuario.
+ * - Su texto plano nunca se compara en ningún sitio: su único uso
+ *   es la llamada a bcrypt.compare, que devuelve false porque nadie
+ *   presenta ese valor como contraseña.
+ * - Cuesta lo mismo que una contraseña real, porque lleva el mismo
+ *   factor de coste 12 que ya usa createServer para las contraseñas
+ *   administrativas.
+ *
+ * Es un valor fijo y público, no un secreto. Quien lo lea no obtiene
+ * nada: no descifra contraseñas, solo hace que el servidor gaste el
+ * mismo tiempo en los dos caminos.
+ */
+```
+
+**Dónde va cada cosa:**
+
+| Tipo de información | Dónde |
+|---|---|
+| Por qué el código es así | Comentario, ≤ 6 líneas |
+| Qué hace una función y sus parámetros | `DOCUMENTACION.md` |
+| Configuración y despliegue | `DOCUMENTACION.md`, `README.md` |
+| Detalle de una decisión histórica o de un ataque concreto | `DOCUMENTACION.md` |
+
+### 2.2 · Cómo se comprueba
+
+`npm run lint:comments` (desde `backend/`) mide la longitud de cada bloque de comentario y falla si alguno pasa de 12 líneas. El porcentaje total se muestra pero solo avisa, y solo en ficheros de más de 100 líneas de código: en ficheros cortos el formato del proyecto (un argumento por línea) infla el porcentaje hasta niveles que no significan nada.
+
+La herramienta es `backend/scripts/check-comments.js`. Solo revisa los ficheros **modificados según git**, y tiene una lista `EXENTOS` con el código anterior a la regla que aún no se ha limpiado (`admin-session.service.js`, `agent.service.js` y los rate limiters originales). Esa lista es deuda pendiente, y la idea de ir reduciéndola.
+
+**Por qué se revisó la regla:** la primera versión solo decía "documentado de forma sencilla" y el resultado fueron bloques de hasta 25 líneas. Documentar no es escribir mucho. Ahora la regla es medible y la herramienta existe para que no dependa de que alguien la recuerde.
+
+---
+
+## 3. Protocolo de verificación
+
+### 3.1 Baseline — capturar ANTES de tocar nada
+
+```bash
+# Backend (tests unitarios — 44 tests, deben seguir en 44 pass / 0 fail)
+cd backend && npm run test:unit
+
+# Frontend (lint — actualmente FALLA con 7 errores, ver sección 3.3)
+cd frontend && npm run lint
+
+# Integración — requiere PostgreSQL y DATABASE_URL_TEST
+cd backend && npm run test:integration
+
+# Build del frontend
+cd frontend && npm run build
+```
+
+Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
+
+### 3.2 Qué debe seguir verde en TODO momento
+
+| Suite | Comando | Estado esperado durante todo el plan |
+|---|---|---|
+| Backend unit | `npm run test:unit` | **44 pass / 0 fail** (verde) |
+| Backend integ. | `npm run test:integration` | pass (verde) — requiere BD de pruebas |
+| Frontend build | `npm run build` | verde |
+| Frontend lint | `npm run lint` | no empeorar los 7 errores hasta Fase 6 |
+
+### 3.3 Baseline de lint (rompe hoy, se arregla en Fase 6)
+
+**7 errores + 1 warning.** Reparto exacto:
+
+| Archivo | Línea | Regla |
+|---|---|---|
+| `components/dashboard/Alerts.jsx` | 62:5 | `react-hooks/set-state-in-effect` |
+| `components/dashboard/StatCard.jsx` | 1:17 | `react-refresh/only-export-components` |
+| `components/servers/FileManager.jsx` | 155:7 | `react-hooks/set-state-in-effect` |
+| `components/servers/ProcessDetailsModal.jsx` | 74:5 | `Cannot access variable before it is declared` |
+| `components/servers/ServiceManager.jsx` | 61:5 | `react-hooks/set-state-in-effect` |
+| `components/ui/Toast.jsx` | 33:17 | `react-refresh/only-export-components` |
+| `pages/Servers.jsx` | 46:5 | `react-hooks/set-state-in-effect` |
+| `components/dashboard/Alerts.jsx` | 67:5 | ⚠️ *warning:* `Unused eslint-disable directive` |
+
+**Regla:** hasta la Fase 6, `npm run lint` debe seguir fallando con **exactamente estos
+7 errores + 1 warning**. Ni uno más.
+
+### 3.4 Registro de baseline — CAPTURADO
+
+| Suite | Fecha | Resultado | Estado |
+|---|---|---|---|
+| Backend unit | 2026-10-17 | **44 pass / 0 fail** | 🟢 verde |
+| Backend integ. | 2026-10-17 | **163 pass / 0 fail** | 🟢 verde (BD de pruebas disponible) |
+| Frontend build | 2026-10-17 | ✅ compilado en 1.71s | 🟢 verde |
+| Frontend lint | 2026-10-17 | 7 errors, 1 warning | 🔴 roto (ver 3.3) |
+
+**Total: 207 tests que deben seguir verdes en todo momento.**
+
+> La base de datos de pruebas **sí está disponible** (`DATABASE_URL_TEST` en `backend/.env`),
+> así que los tests de integración se ejecutan de verdad y son parte del criterio 1.
+
+---
+
+## 4. Leyenda de impacto
+
+| Marca | Significado |
+|---|---|
+| 🟢 **SIN BREAKING** | Se despliega solo, sin coordinar nada |
+| 🟡 **BREAKING COORDINADO** | Backend y frontend deben salir juntos |
+| 🔴 **BREAKING AGENTE** | Backend y agente deben salir juntos |
+
+---
+
+## 5. Decisiones ya tomadas
+
+| Decisión | Elección | Consecuencia |
+|---|---|---|
+| Almacenamiento del JWT | Cookie httpOnly + refresh rotativo | Fase 2 es el cambio más grande |
+| Esquema SQL | **Solo índices**, no tocar el esquema existente | Fase 1 es puro `CREATE INDEX IF NOT EXISTS` |
+| Escalado horizontal | Sin Redis ahora, estado intercambiable | Fase 4 abstrae las interfaces |
+| Tabla `refresh_tokens` | **Aprobada por el usuario** | Se crea en Fase 2 (no toca tablas existentes) |
+
+---
+
+## 6. Orden de despliegue
+
+```
+Fase 0  🟢  deploy normal
+Fase 1  🟢  deploy normal (SQL reversible con DROP INDEX)
+Fase 4  🟢  deploy normal
+Fase 5  🟢  deploy normal
+Fase 6  🟢  deploy normal
+───────────────────────── ventana de breaking ─────────────────────────
+Fase 2  🟡  backend + frontend simultáneos
+Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
+```
+
+**Fase 3 tiene dos sub-ventanas** para evitar downtime:
+1. Backend con `AGENT_AUTH_MODE=legacy` (acepta firma antigua **y** nueva)
+2. Migrar agentes uno a uno
+3. Activar `AGENT_AUTH_MODE=strict`
+
+---
+
+## 7. Fases
+
+### FASE 0 — Quick wins 🟢 · ~1 día
+
+> Sin cambios de contrato. Objetivo: cerrar los agujeros críticos más baratos.
+
+- [x] **0.1 · Rate limit en login y registro**
+  - **Archivos:** nuevo `backend/src/middlewares/auth-rate-limit.middleware.js`,
+    `backend/src/routes/auth.routes.js:14-15`
+  - **Qué:** crear `createAuthRateLimit()` replicando el patrón de
+    `admin-session-rate-limit.middleware.js` (usar `express-rate-limit` + `ipKeyGenerator`).
+    10 intentos / 15 min por IP. Aplicar a `/login` y `/register`.
+  - **Ojo:** NO confundirse con `register-rate-limit.middleware.js`, que es el registro de
+    **agentes**, no de usuarios. Nombres distintos.
+  - **Verificar:** tests unitarios del nuevo middleware; `npm run test:unit` verde.
+
+- [x] **0.2 · Eliminar enumeración de usuarios**
+  - **Archivo:** `backend/src/services/auth.service.js:24` y `:63`
+  - **Qué:** login falla siempre con `"Credenciales inválidas"`, nunca `"El correo ya está
+    registrado"` ni por separado. Mantener el mensaje de registro solo si es necesario, o
+    unificarlo también.
+  - **Verificar:** test que comprueba que un correo inexistente y uno existente con
+    contraseña mala devuelven el **mismo** mensaje y el **mismo** status.
+  - **Hallazgo real:** el mensaje de login ya era uniforme. El defecto era un **canal de
+    temporización**: `login` lanzaba el error en `auth.service.js:63` *antes* de llamar a
+    `bcrypt.compare`, así que un correo inexistente respondía mucho más rápido. Medido al
+    revertir la corrección: **0,8 ms frente a 226,2 ms (280×)**. Eso permite enumerar
+    correos aunque el mensaje sea idéntico.
+  - **Corrección:** `TIMING_EQUALIZER_HASH`, un hash bcrypt de coste 12 de un valor que
+    nadie posee, contra el que se compara cuando el usuario no existe. No es un secreto y
+    no descifra nada: solo hace que los dos caminos gasten lo mismo.
+  - **Decisión consciente:** el mensaje de *registro* se conserva, porque el frontend lo
+    muestra al usuario y ServerHub no envía correos. **Riesgo residual anotado.**
+
+- [x] **0.3 · Añadir `helmet`**
+  - **Archivo:** `backend/src/app.js` (antes de los `app.use` de rutas)
+  - **Qué:** `app.use(helmet())`. Añadir dependencia a `backend/package.json`.
+  - **Ojo:** helmet fija cabeceras de seguridad. Verificar que **no** rompe la descarga de
+    archivos en `transfer.controller.js` (usa `Content-Disposition`).
+  - **Verificar:** `curl -I` una ruta de API muestra las cabeceras; descarga de archivo
+    sigue funcionando con nombre correcto.
+  - **Nota de implementación:** `helmet@8.3.0`. Se desactivan **fuera de producción** dos
+    cabeceras irreversibles: HSTS (el navegador lo recuerda aunque el servidor deje de
+    mandarlo; si se activase por error en un dominio real de pruebas, lo deja inservible) y
+    `upgrade-insecure-requests` de la CSP (rompe el frontend por `http` en local). El resto
+    de cabeceras se mandan siempre, y hay un test que lo verifica.
+
+- [x] **0.4 · Borrar el endpoint mock público**
+  - **Archivos:** `backend/src/controllers/server.controller.js:21-30` (`getServerInfo`),
+    `backend/src/routes/server.routes.js:62`, y su export en `module.exports` (línea ~816)
+  - **Qué:** `GET /api/server/info` devuelve datos falsos hardcodeados (`"Mi VPS"`,
+    `"Ubuntu 24.04"`) y **no requiere autenticación**. Es un leftover. Se elimina completo.
+  - **Verificar:** `GET /api/server/info` responde 404; grep confirma que no queda ninguna
+    referencia a `getServerInfo`.
+  - **Nota:** no responde 404 sino 401. Al borrar la ruta, la captura `get("/:id")` con id
+    `"info"`, que exige JWT. Es mejor que 404: los datos inventados ya no son públicos.
+    Autenticado responde 500 por el defecto de la tarea **0.8**.
+
+- [x] **0.5 · Borrar los 9 archivos vacíos**
+  - **Archivos:** `backend/src/controllers/files.controller.js`,
+    `backend/src/middlewares/validate.middleware.js`, `backend/src/models/servidor.model.js`,
+    `backend/src/routes/files.routes.js`, `backend/src/services/docker.service.js`,
+    `backend/src/services/monitor.service.js`, `backend/src/services/upload.service.js`,
+    `backend/src/utils/helpers.js`, `backend/src/utils/logger.js`
+  - **Qué:** grep primero para confirmar que nadie los `require`. Borrar.
+  - **Ojo:** `utils/logger.js` se **borra vacío** en esta fase, pero la Fase 6 crea un
+    logger real. No dejar un require roto en el interim.
+  - **Verificar:** grep sin resultados; `npm start` arranca sin `MODULE_NOT_FOUND`.
+  - **Nota:** el `utils/logger` del agente es **otro fichero** (`serverhub-agent/src/utils/logger.js`,
+    89 líneas), no se toca. `docker.service` solo aparecía como *nombre de servicio* en una
+    cadena de `technology.service.js`, no como `require`.
+
+- [x] **0.10 · Validación funcional de extremo a extremo** ✅
+  - **Archivo nuevo:** `backend/scripts/e2e-validacion.js`, script `npm run test:e2e`
+  - **Qué:** recorre el ciclo completo con la app montada de verdad: registro → login →
+    servidor → sesión administrativa → clave de registro → alta del agente → heartbeat →
+    métricas → orden remota → resultado → aislamiento entre usuarios → validación de
+    parámetros → rate limiting → dashboard.
+  - **Por qué:** los tests unitarios y de integración comprueban piezas. Este comprueba que
+    **las piezas siguen hablando**. En concreto la consulta de `getPendingCommands` se
+    reescribió entera, y eso necesitaba el ciclo real, no solo la función.
+  - **Resultado:** 43/43 comprobaciones correctas.
+  - **Encontró un bug que ningún test había visto:** el matcher de la 0.8 (ver arriba). Con
+    el backend entero en pie era imposible abrir una sesión administrativa. Sin esta
+    validación, ese bug habría llegado a producción.
+
+- [ ] **0.9 · Long polling para recoger comandos** 🔜 *(opcional, para la Fase 3)*
+  - **Por qué:** el polling de 1 segundo funciona y ya está optimizado, pero sigue siendo
+    1 petición por agente por segundo aunque no haya nada que hacer. Con long polling
+    (`LISTEN`/`NOTIFY` de PostgreSQL) el agente dejaría la petición abierta y el backend
+    respondería **al instante** en que hubiera comando.
+  - **Comparativa** con 100 agentes en reposo: 1s → 60 peticiones y 60 consultas por
+    agente/min; long polling a 25s → 2,4 peticiones y ~0 consultas.
+  - **A favor:** instantáneo **y** 25× más barato. Hoy es la única forma de tener las dos
+    cosas a la vez.
+  - **En contra:** hay que gestionar la reconexión del `LISTEN`, y contradice la decisión
+    documentada de no usar SSE/WebSocket (aunque long polling es HTTP normal).
+  - **Encaje:** entraría en la Fase 3, que ya toca backend y agente a la vez por el cambio
+    de firma HMAC. Coordinarlo ahí no cuesta más.
+  - **No urgente:** el polling de 1s ya es aceptable.
+
+- [x] **0.8 · Un id de servidor no numérico da 500 y filtra PostgreSQL**
+  - **Bug encontrado por la validación E2E (0.10):** el primer matcher de rutas comparaba por
+    posición e ignoraba los segmentos literales, así que `/api/server/31766/admin-session`
+    casaba con el patrón `/:id/download` y leía `admin-session` como id. Daba 400 y era
+    **imposible abrir una sesión administrativa**. Los tests unitarios no lo detectaron
+    porque todos usaban un id inválido real. Corregido exigiendo que los literales coincidan
+    y que la longitud del patrón sea la de la URL. **Validado con E2E + 2 tests de
+    regresión nuevos.**
+  - **Descubierto al hacer la tarea 0.4.** No estaba en el plan original.
+  - **Archivos:** nuevo `backend/src/middlewares/validate-params.middleware.js`, y aplicado en
+    `routes/server.routes.js`, `routes/admin-session.routes.js`, `routes/transfer.routes.js`
+    (en `/:id/download` y `/:id/upload`), `routes/command.routes.js` (`/download/:id`).
+  - **Defecto:** `GET /api/server/abc` con JWT válido respondía **500** con el error crudo
+    del motor: `invalid input syntax for type integer: "abc"`. Filtraba el motor de base de
+    datos y el tipo de la columna. Afectaba a **toda ruta con `:id` entero** (~34).
+  - **Qué:** validar el `:id` como entero positivo (1–2147483647) antes de llegar al
+    controlador. Responde `400` con mensaje fijo.
+  - **Decisiones:**
+    - `:transferId` es un **UUID** (`crypto.randomUUID()`), no un entero. **No** se valida
+      como id; hacerlo rompería descargas y subidas de archivos.
+    - Un id inválido es **400, no 404**: "abc" no es un servidor inexistente, es una
+      petición mal formada. El 404 queda para un id numérico que no corresponde a nadie.
+    - Mensaje **fijo** (`"Identificador no válido"`) y no "el id debe ser un número", que
+      confirmaría al atacante que el formato es correcto.
+  - **Detalle técnico:** el middleware va con `router.use()`, que corre **antes** de que
+    Express decida la ruta, cuando `req.params` está **vacío** (`{}`). Por eso extrae el id
+    de la URL en vez de leer `req.params.id`. Verificado con una sonda.
+  - **Verificar:** 206 test de integración pasan. Prueba de regresión validada desactivando
+    el middleware (vuelve el 500). 0 fugas en 34 rutas × 12 ids inválidos.
+
+- [x] **0.6 · Polling de comandos — revertido a 1s y consulta optimizada**
+  - **Archivo:** `serverhub-agent/src/services/command-poll.service.js`
+  - **Historia:** esta tarea puso el intervalo en 10s creyendo que reducía carga. **Fue un
+    error.** El usuario depende de ese bucle para navegar por carpetas: con 10s la latencia
+    media pasó de ~1,25s a ~5,75s, y se pasaban los timeouts del frontend (30s, y 45s en
+    el descubrimiento de tecnologías). La auditoría original exageró: 100 peticiones por
+    segundo no son un problema para Express ni PostgreSQL, son desperdicio, no daño.
+  - **Qué se hizo:** intervalo de vuelta a **1 segundo** (el valor original), y la carga
+    se redujo **abaratando la consulta**, que es donde estaba el coste real.
+  - **`backend/src/services/command.service.js` → `getPendingCommands`:** de 3 consultas
+    (`BEGIN` + `SELECT ... FOR UPDATE` + `UPDATE`, más `COMMIT`, con la conexión del pool
+    retenida) a **1 sola sentencia** `UPDATE ... RETURNING` con `FOR UPDATE SKIP LOCKED`.
+  - **Índice nuevo:** `migrations/20261018_agent_commands_polling_index.sql` sobre
+    `(agent_id, status, id)`. El preflight confirmó que **no existía ninguno** salvo el de
+    la clave primaria, así que el polling hacía un *sequential scan* de la tabla entera en
+    cada petición. El `id` va dentro del índice para que el `ORDER BY id` + `LIMIT` no
+    tenga que ordenar nada.
+  - **Documentación corregida:** `README.md` y `ARCHITECTURE.md` decían 10 segundos desde
+    antes de que este plan empezara. Los documentos mentían, no el código.
+
+- [x] **0.7 · Borrar código muerto del agente**
+  - **Archivo:** `serverhub-agent/src/services/command-poll.service.js:33-149`
+  - **Qué:** la función `consultarComandos()` duplica la lógica de `consultarComandosBatch()`
+    y **nunca se invoca**. Borrar. Igual revisar si `getPendingCommand` /
+    `getPendingCommands` del backend siguen en uso.
+  - **Verificar:** grep sin referencias; el agente sigue ejecutando comandos correctamente.
+  - **Decisión:** se borra la función del agente pero **se conserva la ruta del backend
+    `/api/agent/commands/pending`**. Sigue siendo funcional y podría estar usándola una
+    versión anterior del agente aún desplegada. Retirarla sería una ruptura sin ganancia.
+
+---
+
+### FASE 1 — Preflight + índices + rendimiento 🟢 · ~2 días
+
+> Sin cambios de contrato. Solo SQL y consultas.
+
+#### 1.0 · Preflight (OBLIGATORIO, bloqueante)
+
+- [ ] **1.0 · Script de introspección de la BD**
+  - **Archivo:** nuevo `backend/scripts/db-preflight.sql` — **solo lectura**, sin DDL
+  - **Qué:** reportar tablas existentes, índices actuales con sus columnas, número de filas
+    de `server_metrics`, y `EXPLAIN` de las 5 consultas críticas (dashboard, métricas,
+    alertas, verificación offline, alertas del usuario).
+  - **Por qué:** para no crear índices duplicados ni inútiles sobre la BD real.
+  - **Verificar:** el script corre contra la BD de desarrollo sin error y su salida permite
+    decidir qué índices hacen falta.
+
+#### 1.1 · Índices
+
+- [ ] **1.1 · Crear los índices faltantes**
+  - **Archivo:** nuevo `backend/migrations/xxx_indexes.sql`
+  - **Qué:** según el resultado del preflight. Candidatos (todos `IF NOT EXISTS`):
+    ```sql
+    -- El más crítico: el dashboard hace AVG sobre esta tabla
+    CREATE INDEX IF NOT EXISTS idx_server_metrics_agent_created
+        ON server_metrics (agent_id, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_alerts_server_type_resolved
+        ON alerts (server_id, type, is_resolved);
+
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created
+        ON audit_logs (created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_file_transfers_server
+        ON file_transfers (server_id);
+    ```
+  - **Ojo:** `agents.agent_token` y `admin_sessions.token_hash` probablemente **ya** tienen
+    índice único (el código compara nombres de constraint como `agents_agent_token_key`).
+    **No recrearlos.** El preflight lo confirma.
+  - **Verificar:** los índices existen (`\d tabla`), los `EXPLAIN` improves, y el tiempo del
+    dashboard baja. Reversible con `DROP INDEX`.
+
+#### 1.2 · Correcciones de consultas
+
+- [ ] **1.2a · Ventana temporal en el dashboard**
+  - **Archivo:** `backend/src/services/dashboard.service.js:60-74`
+  - **Problema:** `AVG` sobre **toda** la tabla `server_metrics` (se retienen 90 días).
+    Con 100 agentes son ~78M filas escaneadas por petición, refrescada cada 20s.
+  - **Qué:** añadir `AND sm.created_at > CURRENT_TIMESTAMP - INTERVAL '1 hour'`.
+  - **Verificar:** el resultado sigue siendo correcto, el `EXPLAIN` usa el índice nuevo,
+    y el tiempo de respuesta baja drásticamente.
+
+- [ ] **1.2b · `checkOfflineAgents` en una sola consulta**
+  - **Archivo:** `backend/src/services/alert.service.js:110-139`
+  - **Problema:** itera **todos** los agentes y hace 1-2 queries secuenciales cada uno,
+    cada 5 minutos. Con 500 agentes son ~750 queries secuenciales por pasada.
+  - **Qué:** un solo `INSERT ... SELECT ... WHERE NOT EXISTS` con CTE que cree las alertas
+    `AGENT_OFFLINE` de todos los agentes que superen los 2 minutos.
+  - **Ojo:** la resolución de alertas online también debe seguir funcionando. Y `createAlert`
+    devuelve `null` si ya existe una sin resolver — hay que preservar esa semántica.
+  - **Verificar:** test de integración que confirme que se crea la alerta, que no duplica en
+    la siguiente pasada, y que se resuelve cuando el agente vuelve.
+
+- [ ] **1.2c · Alertas fuera del camino crítico de métricas**
+  - **Archivo:** `backend/src/services/agent.service.js:286-408`
+  - **Problema:** `saveStats` hace **6-8 queries** por cada muestra de métricas (insert + 3
+    SELECT + 3 INSERT/UPDATE de alertas). Con 100 agentes a 10s: ~80 queries/s permanentes.
+  - **Qué:** dejar `saveStats` en **una sola query** (el INSERT de métricas) y mover la
+    evaluación de umbrales (90%) a un job cada 5 minutos.
+  - **Verificar:** test que confirme que una métrica alta sigue generando alerta, ahora vía
+    el job. Los 44 tests unitarios siguen verdes.
+
+- [ ] **1.2d · Paginación de alertas**
+  - **Archivos:** `backend/src/services/alert.service.js:73-91` (`getAlerts`) y `:142-160`
+    (`getActiveAlerts`)
+  - **Problema:** `ORDER BY created_at DESC` **sin `LIMIT`** → devuelve el histórico completo.
+  - **Qué:** añadir `LIMIT` (por defecto 100) con cursor por `created_at`.
+  - **Verificar:** con 10.000 alertas en la BD, la respuesta trae ≤100.
+
+- [ ] **1.2e · Paginación real de servidores**
+  - **Archivo:** `backend/src/services/server.service.js:77-136` y el controlador que lo llama
+  - **Problema:** `limit = 50` hardcodeado, el controlador nunca pasa `page`/`limit`, y el
+    frontend no puede paginar.
+  - **Qué:** leer `page` y `limit` de `req.query` con validación (límite máximo, p. ej. 100),
+    y devolver también el total.
+  - **Verificar:** `GET /api/server?page=2&limit=10` devuelve 10 distintos; `limit=9999` se
+    recorta.
+
+- [ ] **1.2f · Configurar el pool de PostgreSQL**
+  - **Archivo:** `backend/src/config/db.js:11`
+  - **Problema:** `new Pool({...})` con **defaults** → 10 clientes máximo.
+  - **Qué:** añadir `max`, `idleTimeoutMillis`, `connectionTimeoutMillis`, leídos de `env`.
+  - **Verificar:** `SHOW max_connections` del cliente vs valor configurado; la app aguanta más
+    concurrencia sin `pool.end()`.
+
+- [ ] **1.2g · Health check real**
+  - **Archivo:** `backend/src/controllers/health.controller.js`
+  - **Problema:** devuelve JSON estático. No comprueba la BD, así que un orquestador daría el
+    backend por sano con la BD caída.
+  - **Qué:** ejecutar `SELECT 1` y devolver `503` si falla. Añadir `pool` a la respuesta.
+  - **Verificar:** parar PostgreSQL → `/api/health` devuelve 503; arrancarlo → 200.
+
+---
+
+### FASE 2 — Cookie httpOnly + refresh rotativo 🟡 · ~3 días
+
+> **BREAKING.** Backend y frontend salen juntos.
+
+#### 2.1 · Backend — infraestructura nueva
+
+- [ ] **2.1a · Generalizar la utilidad de tokens**
+  - **Archivo:** nuevo `backend/src/utils/token.util.js`, **refactorizando** (no duplicando)
+    `backend/src/utils/admin-session-token.util.js`
+  - **Qué:** extraer la lógica HMAC+pepper ya existente y bien probada para que la usen tanto
+    las sesiones administrativas como los refresh tokens. **Cuidado:** ese módulo tiene tests
+    que verifican que NO expone el pepper. Esos tests deben seguir verdes.
+  - **Verificar:** los tests de `admin-session-token.util.test.js` siguen verdes tras el refactor.
+
+- [ ] **2.1b · Tabla `refresh_tokens`**
+  - **Archivo:** nuevo `backend/migrations/xxx_refresh_tokens.sql`
+  - **Qué:** `CREATE TABLE IF NOT EXISTS refresh_tokens` con: id, user_id, token_hash
+    (HMAC, nunca el token), family_id (para detectar reutilización), expires_at,
+    revoked_at, created_at, `replaced_by`.
+  - **Aprobado por el usuario.** No toca ninguna tabla existente.
+  - **Verificar:** el SQL es idempotente (ejecutarlo 2 veces no falla).
+
+- [ ] **2.1c · Servicio de refresh tokens**
+  - **Archivo:** nuevo `backend/src/services/refresh-token.service.js`
+  - **Qué:** emitir, rotar, revocar. **Detección de reutilización**: si llega un refresh
+    token ya rotado, se revoca **toda la familia** (robo de token detectado).
+  - **Verificar:** tests unitarios — rotación OK, reutilización revoca la familia, token
+    expirado rechazado, token de otro usuario rechazado.
+
+- [ ] **2.1d · Middleware CSRF**
+  - **Archivo:** nuevo `backend/src/middlewares/csrf.middleware.js`
+  - **Qué:** double-submit token. Activo por defecto.
+  - **Contexto:** como `VITE_API_URL` apunta a otro origen, en producción serán dominios
+    distintos → `SameSite=None` y CSRF obligatorio. Si acabarais en mismo dominio,
+    `SameSite=Strict` bastaría. Soportar ambos vía env (`COOKIE_SAMESITE`, `COOKIE_SECURE`).
+
+- [ ] **2.1e · Validador de entrada de auth**
+  - **Archivo:** nuevo `backend/src/validators/auth.validator.js`
+  - **Qué:** Joi para email, contraseña (mín. 10, mayúscula, minúscula, dígito) y nombre.
+    Aplicar en `routes/auth.routes.js`.
+  - **Ojo:** **no romper usuarios existentes.** La política aplica solo a registro y a cambio
+    de contraseña, no al login.
+
+#### 2.2 · Backend — modificar
+
+- [ ] **2.2a · `auth.middleware.js` lee la cookie**
+  - **Archivo:** `backend/src/middlewares/auth.middleware.js`
+  - **Qué:** leer el access token de `req.cookies` primero, con **fallback a la cabecera
+    `Authorization`** durante la transición. Así un API client existente no se rompe de golpe.
+  - **Verificar:** login con cookie funciona; petición con header antiguo sigue funcionando.
+
+- [ ] **2.2b · Rutas de refresh y logout**
+  - **Archivo:** `backend/src/routes/auth.routes.js`,
+    `backend/src/controllers/auth.controller.js`
+  - **Qué:** añadir `POST /api/auth/refresh` y `POST /api/auth/logout`.
+  - **Flujo esperado:**
+    ```
+    login   → Set-Cookie sh_at (15 min, httpOnly, secure, SameSite)
+            → Set-Cookie sh_rt (30 días, httpOnly, secure, SameSite)
+            → body: { user }   ← ya NO devuelve el token
+    refresh → rota sh_rt, emite sh_at nuevo, detecta reutilización
+    logout  → DELETE de la fila + borra ambas cookies
+    ```
+
+- [ ] **2.2c · Endurecer el hash de contraseña**
+  - **Archivo:** `backend/src/services/auth.service.js:27`
+  - **Qué:** `bcrypt.hash(password, 10)` → `12`. El coste 12 ya se usa para las contraseñas
+    administrativas (`server.service.js:30-33`); unificar.
+  - **Ojo:** subir el coste **no invalida** hashes existentes — bcrypt verifica y rehashea
+    en el siguiente login exitoso si se implementa el rehash.
+
+#### 2.3 · Frontend
+
+- [ ] **2.3a · `apiClient.js` — credenciales y reintento**
+  - **Archivo:** `frontend/src/services/apiClient.js`
+  - **Qué:** añadir `credentials: 'include'`, **eliminar** `localStorage.getItem("token")`, e
+    implementar **reintento único**: si llega 401 → llamar a `/api/auth/refresh` → si también
+    falla, redirigir a `/login`.
+  - **Ojo crítico:** el código actual redirige a `/login` **inmediatamente** ante cualquier
+    401. Con ese comportamiento el refresh **nunca** se intentará. Hay que reescribir el flujo.
+
+- [ ] **2.3b · Quitar `Authorization: Bearer` de los servicios**
+  - **Archivos:** los ~10 ficheros de `frontend/src/services/` que añaden el header
+    (`authService.js`, `adminSessionService.js`, `serverService.js`, `fileService.js`,
+    `serviceService.js`, `systemService.js`, `dashboardService.js`, `alertService.js`,
+    `registrationKeyService.js`, `technologyService.js`)
+  - **Qué:** eliminar el header y añadir `credentials: 'include'`.
+  - **Ojo:** `adminSessionService.js` mantiene su token propio de sesión administrativa
+    (`x-admin-session`), que **no** cambia — ese sigue en `sessionStorage` y en cabecera.
+
+- [ ] **2.3c · `ProtectedRoute` valida contra `/profile`**
+  - **Archivo:** `frontend/src/components/routing/ProtectedRoute.jsx`
+  - **Qué:** ya no puede leer el token de `localStorage`. Debe llamar a `/api/auth/profile`
+    (o usar un contexto de autenticación en memoria).
+  - **Verificar:** ruta protegida sin sesión → redirige; con sesión → entra; al pulsar
+    atrás tras logout → no entra.
+
+---
+
+### FASE 3 — Autenticación de agente y streams 🔴 · ~2 días
+
+> **BREAKING.** Backend y agente salen juntos, con flag de rollout gradual.
+
+- [ ] **3.1 · Ligar la firma a método + ruta**
+  - **Archivos:** `backend/src/middlewares/agent-auth.middleware.js:72-81` y
+    `serverhub-agent/src/utils/signature.js`
+  - **Problema:** hoy la firma es `HMAC(secret, JSON.stringify(req.body))`. **No incluye el
+    método ni la ruta**, así que una firma válida se puede replayear contra otro endpoint
+    dentro de la ventana de 30s.
+  - **Qué (backend y agente, a la vez):**
+    ```
+    firma = HMAC(secret, `${method}\n${path}\n${timestamp}\n${nonce}`)
+    ```
+
+- [ ] **3.2 · `authenticateAgentStream` con validación completa**
+  - **Archivo:** `backend/src/middlewares/agent-stream.middleware.js`
+  - **Problema:** hoy **solo comprueba que el token exista**. Sin HMAC, sin nonce, sin
+    timestamp, sin caducidad. Los endpoints de streaming de archivos son mucho más débiles
+    que el resto de la autenticación de agente.
+  - **Qué:** aplicar la misma validación completa. Pero los streams llevan **cuerpo
+    binario**, así que la firma debe cubrir método+ruta+timestamp+nonce, **no** el body.
+  - **Archivos afectados:** `routes/transfer-stream.routes.js:20-24`,
+    `routes/upload-stream.routes.js:19-23`
+
+- [ ] **3.3 · Comprobar `server_id` en subida por stream**
+  - **Archivo:** `backend/src/controllers/upload-stream.controller.js`
+  - **Problema:** asimetría — `receiveStream` **sí** valida que el agente pertenezca al
+    servidor de la transferencia (`transfer-stream.controller.js:49-62`), pero
+    `receiveUploadStream` **no**. Un agente con cualquier token válido podría secuestrar un
+    stream de subida ajeno.
+  - **Qué:** replicar la validación de `server_id`.
+
+- [ ] **3.4 · Flag de rollout `AGENT_AUTH_MODE`**
+  - **Archivos:** `backend/src/config/env.js`,
+    `backend/src/middlewares/agent-auth.middleware.js`
+  - **Qué:** modo `legacy` (acepta la firma antigua) o `strict` (solo la nueva). Permite
+    migrar los agentes sin downtime.
+  - **Orden de despliegue:** backend en `legacy` → migrar agentes → activar `strict`.
+
+---
+
+### FASE 4 — Estado intercambiable (sin Redis) 🟢 · ~1 día
+
+> Objetivo: que el backend pueda escalar a varias réplicas más adelante **sin reescribir nada**.
+
+- [ ] **4.1 · Abstraer el nonce store**
+  - **Archivo:** `backend/src/utils/nonce-store.js` → interfaz + impl. en memoria por defecto
+  - **Por qué:** hoy está en memoria por instancia, así que con 2 réplicas el replay protection
+    se rompe (un nonce usado en la réplica A valdría en la B).
+
+- [ ] **4.2 · Abstraer los registries de transfer y upload**
+  - **Archivos:** `backend/src/services/transfer-stream-registry.service.js`,
+    `backend/src/services/upload-stream-registry.service.js`
+  - **Por qué:** guardan conexiones `res` en un `Map` en memoria → se pierden al reiniciar y
+    no funcionan con varias instancias.
+
+- [ ] **4.3 · Guardas de no-solapamiento en los 2 jobs que faltan**
+  - **Archivos:** `backend/src/jobs/agent-offline.job.js`,
+    `backend/src/jobs/metrics-cleanup.job.js`
+  - **Por qué:** `admin-session-cleanup.job.js` ya tiene su guarda `isRunning` (líneas 67-172)
+    pero estos dos no. Dos pasadas solapadas pueden duplicar trabajo.
+
+- [ ] **4.4 · TTL y limpieza en los registries**
+  - **Por qué:** si un cliente abandona la conexión sin cerrar bien, la entrada queda en el Map
+    para siempre.
+
+---
+
+### FASE 5 — Agente en Linux 🟢 · ~1 día
+
+- [ ] **5.1 · Permisos correctos en el fichero de credenciales**
+  - **Archivo:** `serverhub-agent/src/services/credentials.service.js:68`
+  - **Problema:** `fs.writeFileSync` sin `mode` → se crea con `0644`, o sea **el secreto del
+    agente es legible por cualquier usuario del sistema**. Confirmado: **cero llamadas a
+    `chmod` en todo el repositorio**.
+  - **Qué:** `mode: 0o600` en la escritura, y `chmod` correctivo si el fichero ya existía.
+
+- [ ] **5.2 · Dejar de loguear el token**
+  - **Archivo:** `serverhub-agent/src/agente.js:90`
+  - **Problema:** al arrancar imprime `🔑 Token: ${credentials.agentToken}` en el log.
+  - **Qué:** quitarlo o enmascararlo (`agt_****abcd`).
+
+- [ ] **5.3 · Ruta de credenciales con fallback**
+  - **Archivo:** `serverhub-agent/src/services/credentials.service.js:5-19`
+  - **Problema:** en Linux la ruta es fija `/etc/serverhub/credentials.json` y
+    `ensureDirectory()` llama a `fs.mkdirSync` **sin try/catch** (línea 29) → si el agente no
+    corre como root, revienta con `EACCES` y **no arranca**.
+  - **Qué:** orden de resolución `$SERVERHUB_CREDENTIALS_PATH` → `/etc/serverhub` →
+    `~/.serverhub`. Con `mkdirSync` protegido.
+
+- [ ] **5.4 · Unidad systemd**
+  - **Archivos:** nuevo `serverhub-agent/systemd/serverhub-agent.service`,
+    `serverhub-agent/scripts/install.sh`
+  - **Por qué:** hoy no hay forma de instalar el agente como servicio; hay que hacerlo a mano.
+
+- [ ] **5.5 · Declarar la versión de Node**
+  - **Archivos:** los 3 `package.json` (backend, frontend, serverhub-agent)
+  - **Qué:** `"engines": { "node": ">=18" }`. Express 5 y systeminformation 5.x ya lo exigen.
+
+---
+
+### FASE 6 — Calidad y CI 🟢 · ~2 días
+
+- [ ] **6.1 · Arreglar los 7 errores de lint del frontend**
+  - **Archivos:** `frontend/src/components/servers/ServiceManager.jsx`,
+    `frontend/src/components/ui/Toast.jsx`, `frontend/src/pages/Servers.jsx`, y los restantes
+    que dé `npm run lint`
+  - **Qué:** `react-hooks/set-state-in-effect` (mover la carga a un event handler o usar un
+    hook de datos) y `react-refresh/only-export-components` (separar el helper del componente).
+  - **Verificar:** `npm run lint` → **0 errores**. Primer momento en que queda verde.
+
+- [ ] **6.2 · GitHub Actions**
+  - **Archivo:** nuevo `.github/workflows/ci.yml`
+  - **Qué:** en cada push, ejecutar `npm run test:unit` (backend), `npm run lint` y
+    `npm run build` (frontend). Los tests de integración se disparan solo si existe el
+    secreto `DATABASE_URL_TEST`.
+
+- [ ] **6.3 · Tests donde no hay cobertura**
+  - **Por qué:** hoy el ~100% del testing está en `admin-session`. **Cero tests** de auth,
+    servidores, archivos, comandos, agente y frontend.
+  - **Orden de prioridad:** auth (el camino más ofensivo) → servidores → archivos → comandos.
+
+- [ ] **6.4 · Documentación y limpieza final**
+  - **Archivos:** `.env.example` en backend (hoy no existe en ningún sitio),
+    `README.md`, `ARCHITECTURE.md`, `DOCUMENTACION.md`
+  - **Qué:** documentar las variables de entorno, las versiones de Linux soportadas
+    (hoy no se menciona ninguna) y los nuevos flujos de autenticación.
+
+- [ ] **6.5 · Logger real**
+  - **Archivo:** nuevo `backend/src/utils/logger.js` (el fichero vacío se borró en 0.5)
+  - **Por qué:** todo el backend usa `console.log`/`console.error`.
+
+---
+
+## 8. Registro de ejecuciones
+
+> Añadir una fila por tarea completada. Es lo primero que hay que leer para saber qué se hizo.
+
+| Fecha | Tarea | Ficheros tocados | Verificación | Notas |
+|---|---|---|---|---|
+| 2026-10-17 | **0.1** Rate limit en login y registro | `middlewares/auth-rate-limit.middleware.js` (nuevo), `routes/auth.routes.js`, `tests/unit/middlewares/auth-rate-limit.middleware.test.js` (nuevo), `DOCUMENTACION.md`, `README.md` | unit 44→**52 pass / 0 fail** · integ **163 pass / 0 fail** | 8 tests nuevos. Login 10/15min, registro 6/15min, ambos por IP. Documentado en DOCUMENTACION.md §9 y README |
+| 2026-10-17 | **0.2** Enumeración de usuarios | `services/auth.service.js`, `tests/integration/auth.service.test.js` (nuevo), `DOCUMENTACION.md` | integ 163→**170 pass / 0 fail** · unit **52 pass** | 7 tests. Corregido canal de temporización (0,8 ms vs 226,2 ms). Test de regresión validado revirtiendo la corrección |
+| 2026-10-17 | **0.3** Cabeceras de seguridad (helmet) | `package.json`, `package-lock.json`, `app.js`, `tests/integration/security-headers.test.js` (nuevo), `DOCUMENTACION.md` | integ 170→**177 pass / 0 fail** · unit **52 pass** | `helmet@8.3.0`. HSTS y `upgrade-insecure-requests` solo en producción. **Nota:** `npm audit` reporta 3 vulnerabilidades altas en `braces`→`chokidar`→`nodemon`, solo devDependency, sin impacto en producción |
+| 2026-10-17 | **0.4** Borrar endpoint mock público | `controllers/server.controller.js`, `routes/server.routes.js`, `DOCUMENTACION.md`, `tests/integration/removed-endpoints.test.js` (nuevo) | integ 177→**185 pass / 0 fail** | `GET /api/server/info` ya no es público. Descubierto el defecto de la **0.8** |
+| 2026-10-17 | **0.5** Borrar 9 archivos vacíos | 9 ficheros de `backend/src/` eliminados | integ **185 pass / 0 fail** | Ninguno estaba referenciado. Test que verifica que no se cuele ningún fichero vacío nuevo |
+| 2026-10-17 | **0.6** Polling 1s → 10s | `agent/src/services/command-poll.service.js`, `agent/package.json`, `agent/tests/command-poll.service.test.js` (nuevo), `ARCHITECTURE.md` | agente **6 pass** | ⚠️ **REVERTIDO**, ver fila siguiente |
+| 2026-10-18 | **0.6b** Polling revertido a 1s + consulta de 3→1 + índice | `agent/src/services/command-poll.service.js`, `backend/src/services/command.service.js`, `backend/migrations/20261018_agent_commands_polling_index.sql` (nuevo), `README.md`, `ARCHITECTURE.md`, `backend/tests/integration/command.service.test.js` (nuevo), `backend/tests/integration/command-polling-cost.test.js` (nuevo), test del agente | unit **52** · integ 185→**199** · agente **6** · lint:com **OK** | 14 tests nuevos. Bug detectado por test: `UPDATE...RETURNING` no garantiza orden, se ordena en JS. Índice verificado con `EXPLAIN` + `enable_seqscan=off` |
+| 2026-10-18 | **0.8** Id no numérico filtraba PostgreSQL | `backend/src/middlewares/validate-params.middleware.js` (nuevo), `routes/server.routes.js`, `routes/admin-session.routes.js`, `routes/transfer.routes.js`, `routes/command.routes.js`, `backend/tests/integration/validate-params.test.js` (nuevo), test de `removed-endpoints`, `DOCUMENTACION.md` | unit **52** · integ 199→**206** · agente **6** | 7 tests que recorren **34 rutas × 12 ids inválidos**. Regresión validada desactivando el middleware. 0 fugas |
+| 2026-10-18 | **0.10** Validación E2E | `backend/scripts/e2e-validacion.js` (nuevo), `backend/package.json`, 2 tests de regresión en `validate-params.test.js`, `PLAN_REMEDIACION.md` | E2E **43/43** · unit **52** · integ 206→**208** · agente **6** | **Encontró un bug crítico de la 0.8**: matcher de rutas que hacía imposible abrir sesión administrativa. Regresión validada reintroduciendo el fallo |
+| 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
+| 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
+
+---
+
+## 9. Notas para quien ejecute este plan
+
+1. **Empieza capturando el baseline** (sección 3.1) y anótalo en 3.4. Sin baseline no se puede
+   cumplir el criterio 2 de la regla de completitud.
+2. **Una tarea a la vez.** Las casillas son independientes; no marques varias por lote.
+3. **Si un test se rompe, para.** Investiga antes de seguir. Revertir es más barato que
+   diagnosticar un cambio a medias.
+4. **Fase 1.0 es bloqueante.** No escribas índices sin ver la introspección real de la BD.
+5. **La Fase 3 toca el agente.** Cambiar la firma rompe a los agentes antiguos. Usa el flag
+   `AGENT_AUTH_MODE=legacy` y no actives `strict` hasta migrarlos.
+6. **Fase 2 no rompe el módulo de sesiones administrativas**, que es la pieza mejorTesting
+   del proyecto. Si un test de ese módulo falla tras el refactor de 2.1a, es una regresión.
+7. **Actualiza la sección 8** al completar cada tarea.

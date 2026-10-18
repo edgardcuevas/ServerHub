@@ -1,0 +1,32 @@
+-- Indice para el polling de comandos del agente.
+--
+-- El agente pide comandos pendientes una vez por segundo. La
+-- consulta que usa es:
+--
+--   WHERE agent_id = $1 AND status = 'PENDING'
+--   ORDER BY id ASC LIMIT n
+--
+-- Sin este indice, PostgreSQL no puede usar nada para filtrar:
+-- hace un recorrido secuencial de toda la tabla en cada poll. Con
+-- la tabla vacia no se nota; con miles de comandos es un coste
+-- fijo que se paga una vez por segundo y por agente.
+--
+-- El orden de las columnas importa:
+--
+--   agent_id, status   las dos columnas del WHERE, en ese orden.
+--                       agent_id primero porque es mas selectivo:
+--                       un agente tiene pocos comandos, la tabla
+--                       tiene los de todos.
+--
+--   id                 permite recorrer el indice en el orden del
+--                       ORDER BY y detenerse en el LIMIT, sin
+--                       ordenar nada. Por eso va dentro del indice
+--                       y no como columna suelta.
+--
+-- No crea ningun indice unico: un comando no debe quedar atado a
+-- un unico agente, y la unicidad la aporta la logica de negocio.
+--
+-- Es idempotente: se puede aplicar mas de una vez.
+
+CREATE INDEX IF NOT EXISTS idx_agent_commands_agent_status
+    ON agent_commands (agent_id, status, id);

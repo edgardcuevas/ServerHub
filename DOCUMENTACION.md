@@ -1,4 +1,4 @@
-# DOCUMENTACION TECNICA - ServerHub
+﻿# DOCUMENTACION TECNICA - ServerHub
 
 ## 1. Descripcion general
 
@@ -178,6 +178,125 @@ No hay migraciones ni scripts SQL en el repositorio. La base de datos debe prepa
 
 `POST /api/auth/register` crea un usuario con contrasena hash mediante bcrypt. `POST /api/auth/login` devuelve un JWT con una duracion de 24 horas. Las rutas de usuario protegidas esperan `Authorization: Bearer <token>`.
 
+### Limites de frecuencia en el login y el registro
+
+Ambas rutas estan limitadas **por direccion IP**, para evitar la fuerza bruta y el
+consumo abusivo de CPU: `bcrypt` es caro a proposito, asi que sin un limite cada
+peticion sin autenticar puede provocar segundos de CPU en el backend.
+
+| Ruta | Intentos por IP | Ventana |
+|---|---|---|
+| `POST /api/auth/login` | 10 | 15 minutos |
+| `POST /api/auth/register` | 6 | 15 minutos |
+
+Al superarse la API responde `429` e incluye las cabeceras `Retry-After` y `RateLimit`.
+
+```json
+{
+  "success": false,
+  "message": "Demasiados intentos de inicio de sesión. Intenta nuevamente más tarde."
+}
+```
+
+Cuatro decisiones que conviene conocer:
+
+- **Los intentos correctos tambien cuentan.** Un login correcto revela si la contrasena
+  es correcta, asi que dejarlo fuera de la cuota abriria una via de abuso.
+- **El limite es por IP y no por correo.** Si la cuota fuera por correo, un atacante
+  podria bloquear a una victima sin conocer su contrasena.
+- **La IP se resuelve desde `req.ip`.** Si el backend se despliega detras de un proxy
+  inverso o un balanceador hay que activar `trust proxy` en Express; sin eso todas las
+  peticiones parecen venir de la IP del proxy. Ver la seccion de despliegue.
+- **Varias personas detras de la misma NAT comparten cuota.** Por eso el margen es amplio.
+
+#### El login no revela que correos existen
+
+`POST /api/auth/login` devuelve siempre `"Credenciales inválidas"` con status `401`, tanto si
+el correo no esta registrado como si la contrasena es incorrecta.
+
+Ademas, el tiempo de respuesta tambien es el mismo, y esto no es automatico: `bcrypt`
+tarda ~100 ms, asi que devolver el error de inmediato cuando el correo no existe haria que
+esa peticion respondiera mucho mas rapido que una real. Esa diferencia se mide desde fuera y
+delata que correos estan registrados. Para evitarlo, el backend ejecuta una comparacion
+`bcrypt` **siempre**, tambien cuando el usuario no existe, comparando contra un hash
+descartable que no es la contrasena de nadie.
+
+`POST /api/auth/register` si avisa de que el correo ya esta en uso. Es deliberado: sin envio
+de correos, ocultarlo dejaria al usuario creyendo que su cuenta se creo bien y lo
+descubriria al primer inicio de sesion.
+
+### Identificadores de ruta
+
+Cuando una ruta lleva un identificador, se comprueba que sea un entero **antes** de
+llegar al controlador, en `middleware/validate-params.middleware.js`.
+
+El motivo es concreto. Sin esa comprobación, `GET /api/server/abc` pasaba el texto
+tal cual a una consulta sobre una columna `integer`, y PostgreSQL respondía:
+
+```json
+{
+  "success": false,
+  "message": "invalid input syntax for type integer: \"abc\""
+}
+```
+
+Ese mensaje se quedaba en la respuesta del servidor: filtraba el motor de base de
+datos y el tipo de la columna, y además convertía una petición mal formada en un
+error 500. Cualquier usuario autenticado podía provocarlo escribiendo una letra donde
+va un número.
+
+Ahora esas rutas responden:
+
+```json
+{
+  "success": false,
+  "message": "Identificador no válido"
+}
+```
+
+Cuatro decisiones:
+
+- **El mensaje es fijo a propósito.** Si dijera "el id debe ser un número", confirmaría
+  que el formato es correcto y que solo falta buscar. Un mensaje genérico no le da esa
+  pista a quien prueba entradas al azar.
+- **Un id inválido es un 400, no un 404.** Un `abc` no es un servidor que no exista: es
+  una petición mal formada. El 404 queda reservado para un id numérico que no
+  corresponde a nadie. Además un 400 no ensucia los registros de error del servidor.
+- **También se comprueba el rango.** El máximo de un `integer` de PostgreSQL es
+  2147483647. Un número mayor se rechaza con el mismo 400, en lugar de devolver un 500
+  por "value out of range".
+- **Los UUID no se validan.** `:transferId` es un `crypto.randomUUID()`. Tratarlo como
+  entero rompería las descargas y subidas de archivos.
+
+El middleware se monta con `router.use()`, que se ejecuta **antes** de que Express
+decida qué ruta es, cuando `req.params` todavía está vacío. Por eso extrae el id de la
+URL en lugar de leer `req.params.id`.
+
+### Cabeceras de seguridad
+
+El backend envia cabeceras de seguridad en todas las respuestas (con `helmet`):
+
+| Cabecera | Valor | Para que |
+|---|---|---|
+| `X-Content-Type-Options` | `nosniff` | Que el navegador no interprete la respuesta con otro tipo de contenido |
+| `X-Frame-Options` | `SAMEORIGIN` | Que la API no se embeba en un iframe de otro origen |
+| `Referrer-Policy` | `no-referrer` | Que no se filtre la URL de la API al navegar |
+| `X-Download-Options` | `noopen` | Que Internet Explorer no abra descargas directamente |
+| `X-Permitted-Cross-Domain-Policies` | `none` | Que no se pueda abrir desde Flash o Silverlight |
+| `Content-Security-Policy` | ver abajo | Red de seguridad adicional |
+
+Hay dos que **solo se activan en produccion**, porque son irreversibles:
+
+- `Strict-Transport-Security` (HSTS). Dice al navegador "usa siempre HTTPS en este dominio",
+  y el navegador lo recuerda aunque el servidor deje de enviarlo. Si se activase por error en
+  un entorno de pruebas con un dominio real, ese dominio quedaria inservible hasta que
+  expire el `max-age`.
+- `upgrade-insecure-requests`, dentro de la CSP. En desarrollo local el frontend se abre por
+  `http`, y esa directiva intenta subir a `https` los recursos.
+
+Se activan con `NODE_ENV=production`. En cualquier otro valor se omiten, pero **el resto de
+cabeceras siguen mandandose**: desactivar estas dos no desactiva las demas.
+
 ### Agentes
 
 Las peticiones autenticadas del agente incluyen:
@@ -203,7 +322,6 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 |---|---|---|
 | GET | `/api/health` | Publico |
 | GET | `/api/server/health` | Publico |
-| GET | `/api/server/info` | Publico |
 | POST | `/api/auth/register` | Publico |
 | POST | `/api/auth/login` | Publico |
 | GET | `/api/auth/profile` | JWT |

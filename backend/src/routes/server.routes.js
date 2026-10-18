@@ -13,7 +13,6 @@ const {
 
 const {
     getHealth,
-    getServerInfo,
     createServer,
     getServers,
     getServerById,
@@ -57,9 +56,26 @@ const {
     "../controllers/service.controller"
 );
 
-router.get("/health", getHealth);
+const {
+    validateIdParams
+} = require(
+    "../middlewares/validate-params.middleware"
+);
 
-router.get("/info", getServerInfo);
+/**
+ * Valida los parametros de ruta enteros en TODO este router,
+ * con una sola linea en vez de repetirlo en cada una de las
+ * veintitantas rutas con :id.
+ *
+ * Se declara aqui y no en app.js a proposito: /health no lleva
+ * :id y no necesita validacion, y esta forma deja la
+ * proteccion junto a las rutas que protege.
+ */
+router.use(
+    validateIdParams()
+);
+
+router.get("/health", getHealth);
 
 router.post("/", authenticate, createServer);
 

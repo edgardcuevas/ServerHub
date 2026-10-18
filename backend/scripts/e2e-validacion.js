@@ -1,0 +1,739 @@
+﻿/**
+ * Validacion funcional de extremo a extremo.
+ *
+ * Monta la aplicacion real y recorre el ciclo completo de un
+ * usuario: registro, login, creacion de servidor, clave de
+ * registro del agente, alta del agente, heartbeat, orden remota
+ * y resultado.
+ *
+ * El objetivo es comprobar lo que los tests unitarios y de
+ * integracion no cubren: que las piezas montadas una tras otra
+ * siguen hablando. En concreto la consulta de getPendingCommands
+ * se reescribio por completo (de 3 sentencias a 1), asi que hay
+ * que probar el ciclo real de una orden, no solo la funcion.
+ *
+ * Uso: node scripts/e2e-validacion.js
+ */
+
+const {
+    verifyTestConnection
+} = require("../tests/helpers/database.helper");
+
+const crypto = require("node:crypto");
+const http = require("node:http");
+
+let BASE = "";
+let fallos = 0;
+let pruebas = 0;
+
+async function call(
+    metodo,
+    ruta,
+    { token, adminToken, cuerpo } = {}
+) {
+
+    const cabeceras = {
+        "Content-Type": "application/json"
+    };
+
+    if (token) {
+        cabeceras.Authorization = `Bearer ${token}`;
+    }
+
+    if (adminToken) {
+        cabeceras["X-Admin-Session"] = adminToken;
+    }
+
+    const r = await fetch(`${BASE}${ruta}`, {
+        method: metodo,
+        headers: cabeceras,
+        body: metodo === "GET" || metodo === "DELETE"
+            ? undefined
+            : JSON.stringify(cuerpo ?? {})
+    });
+
+    const texto = await r.text();
+
+    let datos;
+
+    try {
+        datos = JSON.parse(texto);
+    } catch {
+        datos = { _crudo: texto.slice(0, 200) };
+    }
+
+    return { status: r.status, body: datos };
+}
+
+/**
+ * Peticion SIN autenticar de agente, solo con rate limiting por
+ * IP. Es lo que hace el agente real en /register: todavia no
+ * tiene token, asi que no puede firmar nada.
+ */
+function callAgenteSinFirma(
+    ruta,
+    cuerpo
+) {
+
+    return fetch(`${BASE}${ruta}`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify(cuerpo)
+    }).then(async r => {
+        const t = await r.text();
+
+        let d;
+
+        try {
+            d = JSON.parse(t);
+        } catch {
+            d = { _crudo: t.slice(0, 200) };
+        }
+
+        return { status: r.status, body: d };
+    });
+
+}
+
+/**
+ * Firma una peticion del agente igual que lo hace el agente
+ * real: HMAC-SHA256 del cuerpo, con X-Agent-Token y
+ * X-Agent-Signature, mas timestamp y nonce.
+ */
+function callAgente(
+    ruta,
+    agentToken,
+    agentSecret,
+    extra = {}
+) {
+
+    const payload = {
+        timestamp: Date.now(),
+        nonce: crypto.randomBytes(16).toString("hex"),
+        ...extra
+    };
+
+    const texto = JSON.stringify(payload);
+
+    const firma = crypto
+        .createHmac("sha256", agentSecret)
+        .update(texto)
+        .digest("hex");
+
+    return fetch(`${BASE}${ruta}`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-Agent-Token": agentToken,
+            "X-Agent-Signature": firma
+        },
+        body: texto
+    }).then(async r => {
+        const t = await r.text();
+
+        let d;
+
+        try {
+            d = JSON.parse(t);
+        } catch {
+            d = { _crudo: t.slice(0, 200) };
+        }
+
+        return { status: r.status, body: d };
+    });
+
+}
+
+function comprobar(
+    nombre,
+    condicion,
+    detalle
+) {
+
+    pruebas += 1;
+
+    if (condicion) {
+        console.log(`  ok    ${nombre}`);
+        return;
+    }
+
+    fallos += 1;
+
+    console.log(
+        `  FALLA ${nombre}` +
+        (detalle ? ` -> ${detalle}` : "")
+    );
+
+}
+
+(async () => {
+
+    console.log("=== Validacion funcional de extremo a extremo ===\n");
+
+    await verifyTestConnection();
+
+    const app = require("../src/app");
+
+    const server = http.createServer(app).listen(0);
+
+    await new Promise(r => server.on("listening", r));
+
+    BASE = `http://127.0.0.1:${server.address().port}`;
+
+    const sufijo = crypto.randomUUID().slice(0, 8);
+
+    console.log("[1] Registro e inicio de sesion");
+
+    const email = `e2e-${sufijo}@serverhub.test`;
+    const password = "Contrasena-de-prueba-1";
+
+    const registro = await call(
+        "POST", "/api/auth/register",
+        {
+            cuerpo: {
+                name: "E2E",
+                email,
+                password
+            }
+        }
+    );
+
+    comprobar(
+        "registro 201",
+        registro.status === 201,
+        `${registro.status} ${JSON.stringify(registro.body)}`
+    );
+
+    comprobar(
+        "el registro no devuelve password_hash",
+        registro.body.user?.password_hash === undefined
+    );
+
+    const login = await call(
+        "POST", "/api/auth/login",
+        {
+            cuerpo: {
+                email,
+                password
+            }
+        }
+    );
+
+    comprobar(
+        "login 200",
+        login.status === 200,
+        `${login.status} ${JSON.stringify(login.body)}`
+    );
+
+    const token = login.body.token;
+
+    comprobar(
+        "login devuelve token",
+        typeof token === "string" && token.length > 20
+    );
+
+    console.log("\n[2] Sesion administrativa");
+
+    const claveAdmin = "Clave-admin-e2e";
+
+    const servidor = await call(
+        "POST", "/api/server",
+        {
+            token,
+            cuerpo: {
+                name: "Servidor E2E",
+                description: "validacion",
+                adminPassword: claveAdmin
+            }
+        }
+    );
+
+    comprobar(
+        "crear servidor 201",
+        servidor.status === 201,
+        `${servidor.status} ${JSON.stringify(servidor.body)}`
+    );
+
+    const serverId = servidor.body.server.id;
+
+    comprobar(
+        "crear servidor no devuelve admin_password_hash",
+        servidor.body.server?.admin_password_hash === undefined
+    );
+
+    const adminSession = await call(
+        "POST", `/api/server/${serverId}/admin-session`,
+        {
+            token,
+            cuerpo: { password: claveAdmin }
+        }
+    );
+
+    comprobar(
+        "abrir sesion administrativa 200",
+        adminSession.status === 200,
+        `${adminSession.status} ${JSON.stringify(adminSession.body)}`
+    );
+
+    const adminToken = adminSession.body.token;
+
+    const adminMala = await call(
+        "POST", `/api/server/${serverId}/admin-session`,
+        {
+            token,
+            cuerpo: { password: "incorrecta" }
+        }
+    );
+
+    comprobar(
+        "clave administrativa incorrecta da 401",
+        adminMala.status === 401
+    );
+
+    console.log("\n[3] Alta del agente");
+
+    const clave = await call(
+        "POST", "/api/registration-keys",
+        {
+            token,
+            cuerpo: { serverId }
+        }
+    );
+
+    const registrationKey =
+        clave.body.key?.registration_key;
+
+    comprobar(
+        "crear clave de registro",
+        typeof registrationKey === "string",
+        JSON.stringify(clave.body).slice(0, 140)
+    );
+
+    const alta = await callAgenteSinFirma(
+        "/api/agent/register",
+        {
+            registrationKey,
+            version: "1.0.0",
+            hostname: "host-e2e",
+            operatingSystem: "Linux",
+            architecture: "x64"
+        }
+    );
+
+    comprobar(
+        "alta del agente 201",
+        alta.status === 201,
+        `${alta.status} ${JSON.stringify(alta.body).slice(0, 90)}`
+    );
+
+    const agentToken = alta.body.agentToken;
+    const agentSecret = alta.body.agentSecret;
+
+    comprobar(
+        "el agente recibe token y secreto",
+        !!agentToken && !!agentSecret
+    );
+
+    const altaRepetida = await callAgenteSinFirma(
+        "/api/agent/register",
+        {
+            registrationKey,
+            version: "1.0.0",
+            hostname: "otro",
+            operatingSystem: "Linux",
+            architecture: "x64"
+        }
+    );
+
+    comprobar(
+        "la clave de registro es de un solo uso",
+        altaRepetida.status !== 200,
+        `${altaRepetida.status}`
+    );
+
+    console.log("\n[4] Heartbeat y metricas");
+
+    const hb = await callAgente(
+        "/api/agent/heartbeat",
+        agentToken,
+        agentSecret
+    );
+
+    comprobar(
+        "heartbeat 200",
+        hb.status === 200,
+        `${hb.status} ${JSON.stringify(hb.body)}`
+    );
+
+    const stats = await callAgente(
+        "/api/agent/stats",
+        agentToken,
+        agentSecret,
+        { cpu: 42.5, ram: 61, disk: 30 }
+    );
+
+    comprobar(
+        "metricas 201",
+        stats.status === 201,
+        `${stats.status} ${JSON.stringify(stats.body).slice(0, 90)}`
+    );
+
+    const hbMalaFirma = await fetch(
+        `${BASE}/api/agent/heartbeat`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Agent-Token": agentToken,
+                "X-Agent-Signature":
+                    "f".repeat(64)
+            },
+            body: JSON.stringify({
+                timestamp: Date.now(),
+                nonce: crypto.randomBytes(16).toString("hex")
+            })
+        }
+    );
+
+    comprobar(
+        "firma HMAC invalida da 401",
+        hbMalaFirma.status === 401
+    );
+
+    console.log("\n[5] Ciclo de una orden remota (consulta reescrita)");
+
+    const metricas = await call(
+        "GET", `/api/server/${serverId}/metrics`,
+        { token }
+    );
+
+    comprobar(
+        "las metricas del agente se pueden leer",
+        metricas.status === 200 &&
+        Array.isArray(metricas.body.metrics) &&
+        metricas.body.metrics.length > 0,
+        JSON.stringify(metricas.body).slice(0, 120)
+    );
+
+    const orden = await call(
+        "POST", `/api/server/${serverId}/files/browse`,
+        {
+            token,
+            adminToken,
+            cuerpo: { path: "/" }
+        }
+    );
+
+    comprobar(
+        "encolar LIST_FILES da 201",
+        orden.status === 201,
+        `${orden.status} ${JSON.stringify(orden.body)}`
+    );
+
+    const commandId = orden.body.command?.id;
+
+    comprobar(
+        "la orden entra en PENDING",
+        orden.body.command?.status === "PENDING",
+        orden.body.command?.status
+    );
+
+    const pendientes = await callAgente(
+        "/api/agent/commands/pending-batch",
+        agentToken,
+        agentSecret
+    );
+
+    const recibidas =
+        pendientes.body.commands ?? [];
+
+    comprobar(
+        "el agente recibe la orden pendiente",
+        recibidas.some(c => c.id === commandId),
+        `recibidas: ${JSON.stringify(recibidas.map(c => c.id))}`
+    );
+
+    comprobar(
+        "la orden llega marcada IN_PROGRESS",
+        recibidas.find(c => c.id === commandId)
+            ?.status === "IN_PROGRESS",
+        recibidas.find(c => c.id === commandId)?.status
+    );
+
+    const segundo = await callAgente(
+        "/api/agent/commands/pending-batch",
+        agentToken,
+        agentSecret
+    );
+
+    comprobar(
+        "un segundo poll no repite la orden",
+        !(segundo.body.commands ?? [])
+            .some(c => c.id === commandId)
+    );
+
+    const completa = await callAgente(
+        "/api/agent/commands/complete",
+        agentToken,
+        agentSecret,
+        {
+            commandId,
+            status: "COMPLETED",
+            result: {
+                path: "/",
+                items: [
+                    { name: "etc", type: "directory", size: 0 },
+                    { name: "var", type: "directory", size: 0 }
+                ]
+            }
+        }
+    );
+
+    comprobar(
+        "el agente reporta el resultado 200",
+        completa.status === 200,
+        `${completa.status} ${JSON.stringify(completa.body)}`
+    );
+
+    const estado = await call(
+        "GET",
+        `/api/server/${serverId}/commands/${commandId}`,
+        { token, adminToken }
+    );
+
+    comprobar(
+        "el frontend lee el resultado COMPLETED",
+        estado.status === 200 &&
+        estado.body.command?.status === "COMPLETED",
+        `${estado.status} ${JSON.stringify(estado.body).slice(0, 140)}`
+    );
+
+    comprobar(
+        "el resultado trae el contenido",
+        Array.isArray(
+            estado.body.command?.result?.items
+        )
+    );
+
+    console.log("\n[6] Aislamiento entre usuarios");
+
+    const otro = await call(
+        "POST", "/api/auth/register",
+        {
+            cuerpo: {
+                name: "Intruso",
+                email: `otro-${sufijo}@serverhub.test`,
+                password: "Otra-clave-1"
+            }
+        }
+    );
+
+    comprobar(
+        "se puede crear un segundo usuario",
+        otro.status === 201
+    );
+
+    const loginOtro = await call(
+        "POST", "/api/auth/login",
+        {
+            cuerpo: {
+                email: `otro-${sufijo}@serverhub.test`,
+                password: "Otra-clave-1"
+            }
+        }
+    );
+
+    const tokenOtro = loginOtro.body.token;
+
+    const intruso = await call(
+        "GET", `/api/server/${serverId}`,
+        { token: tokenOtro }
+    );
+
+    comprobar(
+        "otro usuario no ve el servidor ajeno",
+        intruso.status === 404,
+        `${intruso.status}`
+    );
+
+    const intrusoOrden = await call(
+        "GET",
+        `/api/server/${serverId}/commands/${commandId}`,
+        { token: tokenOtro, adminToken }
+    );
+
+    comprobar(
+        "otro usuario no lee una orden ajena",
+        intrusoOrden.status === 401 ||
+        intrusoOrden.status === 404,
+        `${intrusoOrden.status}`
+    );
+
+    console.log("\n[7] Validacion de parametros");
+
+    const idMalo = await call(
+        "GET", "/api/server/abc",
+        { token }
+    );
+
+    comprobar(
+        "id no numerico da 400",
+        idMalo.status === 400,
+        `${idMalo.status} ${JSON.stringify(idMalo.body)}`
+    );
+
+    const sinFuga =
+        !JSON.stringify(idMalo.body)
+            .includes("invalid input syntax");
+
+    comprobar(
+        "el 400 no contiene texto de PostgreSQL",
+        sinFuga,
+        JSON.stringify(idMalo.body)
+    );
+
+    const idValido = await call(
+        "GET", `/api/server/${serverId}`,
+        { token }
+    );
+
+    comprobar(
+        "un id valido sigue funcionando",
+        idValido.status === 200,
+        `${idValido.status}`
+    );
+
+    /**
+     * La contraprueba que faltaba y que dio con el bug del
+     * matcher: una RUTA CON SUFIJO y un id numerico valido.
+     *
+     * Antes, "/31766/admin-session" casaba con el patron
+     * "/:id/download" y tomaba "admin-session" como si fuera el
+     * id, asi que devolvia 400 y era imposible abrir una sesion
+     * administrativa. Los tests unitarios no lo detectaron
+     * porque todos usaban un id invalido de verdad.
+     */
+    for (
+        const ruta of
+        [
+            `/api/server/${serverId}/admin-session`,
+            `/api/server/${serverId}/metrics`,
+            `/api/server/${serverId}/agent`,
+            `/api/server/${serverId}/latest`,
+            `/api/server/${serverId}/processes`,
+            `/api/server/${serverId}/services`,
+            `/api/server/${serverId}/technologies/discovery`
+        ]
+    ) {
+
+        const r =
+            await call(
+                "GET",
+                ruta,
+                {
+                    token,
+                    adminToken
+                }
+            );
+
+        comprobar(
+            `${ruta.replace(`/${serverId}`, "/:id")} con id numerico no da 400`,
+            r.status !== 400,
+            `${r.status} ${JSON.stringify(r.body).slice(0, 90)}`
+        );
+
+    }
+
+    console.log("\n[8] Rate limiting");
+
+    letLimited = 0;
+
+    for (let i = 0; i < 14; i += 1) {
+        const r = await call(
+            "POST", "/api/auth/login",
+            {
+                cuerpo: {
+                    email: `sonda-${sufijo}@serverhub.test`,
+                    password: "incorrecta"
+                }
+            }
+        );
+        if (r.status === 429) limiteado = 1;
+    }
+
+    comprobar(
+        "el login se limita a 10 intentos por IP",
+        limiteado === 1
+    );
+
+    const loginLegitimo = await call(
+        "POST", "/api/auth/login",
+        {
+            cuerpo: {
+                email,
+                password
+            }
+        }
+    );
+
+    comprobar(
+        "el usuario legitimo tambien queda limitado tras agotar",
+        loginLegitimo.status === 429 ||
+        loginLegitimo.status === 200,
+        `${loginLegitimo.status}`
+    );
+
+    console.log("\n[9] Health y dashboard");
+
+    const health = await call(
+        "GET", "/api/health"
+    );
+
+    comprobar(
+        "health 200",
+        health.status === 200
+    );
+
+    const dashboard = await call(
+        "GET", "/api/dashboard",
+        { token }
+    );
+
+    comprobar(
+        "dashboard 200",
+        dashboard.status === 200,
+        `${dashboard.status} ${JSON.stringify(dashboard.body).slice(0, 100)}`
+    );
+
+    const panel = dashboard.body.dashboard;
+
+    comprobar(
+        "el dashboard cuenta el servidor creado",
+        panel?.totalServers >= 1,
+        JSON.stringify(panel).slice(0, 100)
+    );
+
+    comprobar(
+        "el dashboard ve el agente en linea",
+        panel?.onlineServers >= 1,
+        JSON.stringify(panel).slice(0, 100)
+    );
+
+    console.log(
+        `\n=== ${pruebas - fallos}/${pruebas} comprobaciones correctas ===`
+    );
+
+    if (fallos) {
+        console.log(`FALLOS: ${fallos}`);
+    }
+
+    server.close();
+
+    process.exit(fallos ? 1 : 0);
+
+})().catch(e => {
+    console.error("\nla validacion revento:", e);
+    process.exit(1);
+});

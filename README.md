@@ -23,7 +23,7 @@ Navegador -> Frontend React/Vite -> API REST Express -> PostgreSQL
                               Agente Node.js
 ```
 
-El frontend consulta la API mediante HTTP. No hay WebSocket ni SSE: el dashboard se actualiza cada 20 segundos y el detalle de un servidor actualiza su estado y última métrica cada 15 segundos. El agente envía heartbeats y métricas cada 10 segundos y consulta comandos pendientes cada 10 segundos.
+El frontend consulta la API mediante HTTP. No hay WebSocket ni SSE: el dashboard se actualiza cada 20 segundos y el detalle de un servidor actualiza su estado y última métrica cada 15 segundos. El agente envía heartbeats y métricas cada 10 segundos, y consulta comandos pendientes **cada segundo**, porque las acciones del usuario (navegar por carpetas, gestionar servicios) esperan en ese bucle.
 
 ## Tecnologías
 
@@ -33,7 +33,7 @@ El frontend consulta la API mediante HTTP. No hay WebSocket ni SSE: el dashboard
 | Backend | Node.js CommonJS, Express 5 |
 | Base de datos | PostgreSQL mediante `pg` |
 | Agente | Node.js, Axios, systeminformation |
-| Seguridad | JWT, bcrypt, HMAC-SHA256, Joi, rate limit por agente |
+| Seguridad | JWT, bcrypt, HMAC-SHA256, Joi, rate limit por IP en login y registro, rate limit por agente |
 | Tareas programadas | node-cron |
 
 ## Requisitos

@@ -1,4 +1,4 @@
-const express = require("express");
+﻿const express = require("express");
 
 const router = express.Router();
 
@@ -23,6 +23,12 @@ const {
     "../controllers/command.controller"
 );
 
+const {
+    validateIdParams
+} = require(
+    "../middlewares/validate-params.middleware"
+);
+
 router.post(
     "/pending",
     authenticateAgent,
@@ -39,6 +45,7 @@ router.post(
 router.get(
     "/download/:id",
     authenticate,
+    validateIdParams(),
     downloadCommandFile
 );
 

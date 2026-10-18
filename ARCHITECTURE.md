@@ -67,9 +67,19 @@ Las operaciones de servicio y archivos se exponen bajo `/api/server/:id`. El age
 
 ## Tareas y sincronización
 
-- Agente: heartbeat cada 10 segundos, métricas cada 10 segundos, polling de comandos cada 10 segundos y comprobación diaria de expiración de token.
+- Agente: heartbeat cada 10 segundos, métricas cada 10 segundos, polling de comandos cada segundo y comprobación diaria de expiración de token.
 - Backend: detección de agentes offline cada 5 minutos y limpieza de métricas a las 03:00.
 - Frontend: dashboard cada 20 segundos y estado/última métrica del detalle cada 15 segundos.
+
+El polling de comandos del agente es de **cada segundo**, y no un intervalo mayor. La razón es que el usuario está esperando: la navegación por carpetas, la gestión de servicios y la lista de procesos pasan por este bucle. Con 10 segundos de espera, una navegación tardaba del orden de 5 segundos de media y 11 en el peor caso.
+
+El coste de un poll tan corto se asume en el backend, no en la espera:
+
+- La consulta que recoge los comandos (`getPendingCommands`) es **una sola sentencia**: un `UPDATE ... RETURNING` con `FOR UPDATE SKIP LOCKED` en el sub-SELECT. Antes eran tres (`BEGIN`, `SELECT ... FOR UPDATE`, `UPDATE`, más `COMMIT`), con la conexión del pool retenida durante todo el poll.
+- Un índice sobre `agent_commands (agent_id, status, id)` permite que la consulta use un `Index Scan` y se detenga en el `LIMIT` sin ordenar nada. Sin él hace un recorrido secuencial de la tabla en cada petición.
+- `SKIP LOCKED` permite que dos peticiones simultáneas del mismo agente no se bloqueen: la segunda salta las filas que la primera ya tomó.
+
+Con 100 agentes, esto son 100 peticiones por segundo, que Express y PostgreSQL absorben sin dificultad.
 
 ## Estructura
 

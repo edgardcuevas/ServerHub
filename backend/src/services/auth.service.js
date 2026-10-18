@@ -1,4 +1,4 @@
-const bcrypt = require("bcrypt");
+﻿const bcrypt = require("bcrypt");
 const pool = require("../config/db");
 const jwt = require("jsonwebtoken");
 
@@ -6,6 +6,13 @@ const {
     JWT_SECRET
 } = require("../config/env");
 
+/**
+ * Hash bcrypt de un valor que nadie posee. No es un secreto:
+ * solo sirve para que login gaste el mismo tiempo cuando el
+ * correo no existe. Ver el comentario en login().
+ */
+const TIMING_EQUALIZER_HASH =
+    "$2b$12$DsoMB8joGwv9jFu9s/bHc.Q5uezftpPs32eHlTdfv3.vOC8Eod54S";
 
 async function register(data) {
 
@@ -20,6 +27,12 @@ async function register(data) {
         [email]
     );
 
+     /**
+     * Este mensaje SI revela si el correo esta registrado, y es a
+     * proposito: sin envio de correos, ocultarlo dejaria al usuario
+     * creyendo que su cuenta se creo bien y lo sabria al primer
+     * login. El rate limit acota el ritmo de esta enumeracion.
+ */
     if (existingUser.rows.length > 0) {
         throw new Error("El correo ya está registrado");
     }
@@ -37,6 +50,7 @@ async function register(data) {
     );
 
     return result.rows[0];
+
 }
 
 async function login(data) {
@@ -58,16 +72,28 @@ async function login(data) {
 
     const user = result.rows[0];
 
-    if (!user) {
-        throw new Error("Credenciales inválidas");
-    }
-
+    /**
+     * bcrypt se ejecuta SIEMPRE, exista el usuario o no.
+     *
+     * Si el correo no existiera y devolviéramos el error aqui,
+     * esa peticion responderia en milisegundos mientras que
+     * una real tardaria ~100 ms en bcrypt. Esa diferencia se
+     * mide desde fuera y delata que correos estan registrados.
+     * El caso "no existe" compara contra un hash descartable
+     * para hacer el mismo trabajo.
+     */
     const passwordValid = await bcrypt.compare(
         password,
-        user.password_hash
+        user
+            ? user.password_hash
+            : TIMING_EQUALIZER_HASH
     );
 
-    if (!passwordValid) {
+    /**
+     * Un solo mensaje para todos los fallos, para que el
+     * cliente no pueda distinguirlos.
+     */
+    if (!user || !passwordValid) {
         throw new Error("Credenciales inválidas");
     }
 
@@ -90,7 +116,9 @@ async function login(data) {
             email: user.email
         }
     };
+
 }
+
 module.exports = {
     register,
     login
