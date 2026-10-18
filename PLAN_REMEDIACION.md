@@ -44,14 +44,60 @@ ServerHub centraliza registro, monitoreo y administración remota de servidores.
 
 ## 2. Regla de completitud
 
-> **Una tarea se marca `[x]` SOLO si cumple los TRES criterios:**
+> **Una tarea se marca `[x]` SOLO si cumple los CUATRO criterios:**
 
 1. **Pasa las pruebas** — se ejecutó el comando de verificación indicado y salió en verde.
-2. **No rompe nada de lo ya existente** — el baseline de la sección 3 sigue igual o mejor.
-3. **Queda documentado de forma breve y clara** — ver la sección 2.1. Breve es un requisito,
+2. **El funcionamiento está validado, no solo los tests** — ver la sección 2.2. Es el
+   criterio que más se ha，很快 se cumple por costumbre y por eso está separado del 1.
+3. **No rompe nada de lo ya existente** — el baseline de la sección 3 sigue igual o mejor.
+4. **Queda documentado de forma breve y clara** — ver la sección 2.1. Breve es un requisito,
    no un matiz: un comentario que nadie lee por largo no documenta nada.
 
-Si solo cumple 1 o 2, **no se marca**. Se anota el bloqueo en la tarea.
+Si solo cumple 1, **no se marca**. Se anota el bloqueo en la tarea.
+
+### Por qué los tests no son suficiente
+
+La tarea **0.8** es el ejemplo. Entregó 208 tests de integración **en verde** y una
+funcionalidad **rotada**: era imposible abrir una sesión administrativa, así que no funcionaban
+los servicios, los procesos, los archivos ni el reinicio. El corazón del producto, fuera de
+servicio, con la suite al 100%.
+
+La causa fue concreta: todos los tests usaban `abc` como identificador, que falla por el motivo
+correcto y por el equivocado a la vez. Nadie probó un identificador **válido** en una ruta de
+más de un segmento.
+
+Los tests verifican **lo que se te ocurre comprobar**. El usuario recorre un camino distinto.
+
+### 2.2 · Qué es "validar el funcionamiento"
+
+**No cuenta como validación:**
+
+- ❌ Que los tests passen. Son el criterio 1, y son necesarios pero no suficientes.
+- ❌ Releer el código y ver que "parece correcto".
+- ❌ Un test nuevo que cubre justo el caso que acabas de escribir.
+
+**Sí cuenta:**
+
+- ✅ **Ejecutar el camino real y ver que funciona.** Con la aplicación montada de verdad
+  (`backend/scripts/e2e-validacion.js`), o levantándola y usándola.
+- ✅ **Comprobar que el camino sigue entero**, no solo lo nuevo: si tocaste el login, que un
+  usuario pueda registrarse, entrar y usar el producto de principio a fin.
+- ✅ **Mirar el resultado, no el código.** Status, cuerpo de la respuesta, efecto en la base.
+
+**Obligación por tipo de tarea:**
+
+| La tarea cambia… | Validación mínima |
+|---|---|
+| Una ruta o su respuesta | Llamarla de verdad y ver status y cuerpo |
+| Autenticación o permisos | Recorrido completo con **dos** usuarios: el legítimo y un intruso |
+| La lógica de un servicio | Su camino de extremo a extremo, no la función aislada |
+| Un SQL o un índice | La consulta real contra la base, y su `EXPLAIN` si cambia el plan |
+| El agente | Un ciclo real: el agente pide, recibe y responde |
+| Ficheros o rutas de código | Comprobar que el arranque sigue funcionando |
+
+**Al cerrar una tarea, añadir al registro de la sección 8 qué se validó**, no solo qué tests
+pasaron. Si no se puede explicar en una frase cómo se comprobó que funciona, **no está
+validada**.
 
 ### 2.1 · Qué significa "documentado de forma breve y clara"
 
@@ -61,8 +107,8 @@ por qué, en poco tiempo.
 **Reglas:**
 
 1. **Explica el porqué, nunca el qué.** El código ya dice lo que hace. Si un comentario
-   Could explicar what the code says, it is redundant.
-2. **Máximo 6 líneas** por bloque de comentario. Si necesitas más, es que estás
+ 1. **Explica el porqué, nunca el qué.** El código ya dice lo que hace. Un comentario
+    que solo explica el código es redundante.
    escribiendo un documento: ese va a `DOCUMENTACION.md`.
 3. **No repitas** lo que ya está dicho en otro sitio: ni en la documentación, ni en otro
    comentario, ni en el nombre de la función.
@@ -126,7 +172,23 @@ La herramienta es `backend/scripts/check-comments.js`. Solo revisa los ficheros 
 
 ## 3. Protocolo de verificación
 
-### 3.1 Baseline — capturar ANTES de tocar nada
+### 3.1 Validaciones funcionales
+
+Tres niveles. Los tests son el primero; los otros dos son los que de verdad comprueban que el
+producto funciona.
+
+| Nivel | Comando | Qué comprueba |
+|---|---|---|
+| Unit + integración | `npm run test:unit`, `npm run test:integration` | Que las piezas hacen lo que dicen |
+| **E2E backend** | `cd backend && npm run test:e2e` | Que la API montada responde al ciclo de un usuario |
+| **E2E agente** | `cd serverhub-agent && npm run test:e2e` | Que el **agente real** recibe y ejecuta órdenes de verdad |
+
+Las dos validaciones E2E necesitan la base de pruebas (`DATABASE_URL_TEST`).
+
+**Antes de cerrar cualquier tarea que cambie el comportamiento en ejecución, hay que pasar las
+tres.** Ver la regla 2.2.
+
+### 3.2 Baseline — capturar ANTES de tocar nada
 
 ```bash
 # Backend (tests unitarios — 44 tests, deben seguir en 44 pass / 0 fail)
@@ -144,7 +206,7 @@ cd frontend && npm run build
 
 Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
 
-### 3.2 Qué debe seguir verde en TODO momento
+### 3.3 Qué debe seguir verde en TODO momento
 
 | Suite | Comando | Estado esperado durante todo el plan |
 |---|---|---|
@@ -153,7 +215,7 @@ Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
 | Frontend build | `npm run build` | verde |
 | Frontend lint | `npm run lint` | no empeorar los 7 errores hasta Fase 6 |
 
-### 3.3 Baseline de lint (rompe hoy, se arregla en Fase 6)
+### 3.4 Baseline de lint (rompe hoy, se arregla en Fase 6)
 
 **7 errores + 1 warning.** Reparto exacto:
 
@@ -171,19 +233,33 @@ Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
 **Regla:** hasta la Fase 6, `npm run lint` debe seguir fallando con **exactamente estos
 7 errores + 1 warning**. Ni uno más.
 
-### 3.4 Registro de baseline — CAPTURADO
+### 3.5 Registro de baseline — CAPTURADO
 
 | Suite | Fecha | Resultado | Estado |
 |---|---|---|---|
 | Backend unit | 2026-10-17 | **44 pass / 0 fail** | 🟢 verde |
 | Backend integ. | 2026-10-17 | **163 pass / 0 fail** | 🟢 verde (BD de pruebas disponible) |
 | Frontend build | 2026-10-17 | ✅ compilado en 1.71s | 🟢 verde |
-| Frontend lint | 2026-10-17 | 7 errors, 1 warning | 🔴 roto (ver 3.3) |
+| Frontend lint | 2026-10-17 | 7 errors, 1 warning | 🔴 roto (ver 3.4) |
 
 **Total: 207 tests que deben seguir verdes en todo momento.**
 
 > La base de datos de pruebas **sí está disponible** (`DATABASE_URL_TEST` en `backend/.env`),
 > así que los tests de integración se ejecutan de verdad y son parte del criterio 1.
+
+**Estado actual tras la Fase 0** (2026-10-18):
+
+| Nivel | Antes | Ahora |
+|---|---|---|
+| Backend unit | 44 | **52** |
+| Backend integ. | 163 | **208** |
+| Agente | *no existía* | **6** |
+| **E2E backend** | *no existía* | **50 comprobaciones** |
+| **E2E agente** | *no existía* | **10 comprobaciones** |
+| Frontend build | ✅ | ✅ |
+| Frontend lint | 7 errores | 7 errores (baseline intacto) |
+
+**266 tests + 60 comprobaciones E2E.**
 
 ---
 
@@ -313,6 +389,21 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
   - **Encontró un bug que ningún test había visto:** el matcher de la 0.8 (ver arriba). Con
     el backend entero en pie era imposible abrir una sesión administrativa. Sin esta
     validación, ese bug habría llegado a producción.
+
+- [x] **0.11 · Validación funcional del agente real** ✅
+  - **Archivo nuevo:** `serverhub-agent/scripts/e2e-agente.js`, script `npm run test:e2e`
+  - **Qué:** ejecuta el AGENTE DE VERDAD contra el backend real: se da de alta con su
+    código real, arranca su bucle de polling, recibe una orden, la ejecuta y reporta el
+    resultado. 10/10 comprobaciones.
+  - **Por qué:** los tests del agente eran estructurales (el intervalo es correcto, la
+    función muerta no volvió). Eso no dice si el agente funciona. Este sí lo demuestra, y
+    detecta el tipo de bug que un test de unidad no ve: la firma HMAC mal montada, el
+    payload que no cuadra, la ruta equivocada.
+  - **Auditoría aplicada a las tareas ya cerradas:** faltaban las validaciones de 0.3
+    (cabeceras de seguridad) y 0.4 (endpoint de datos falsos). Añadidas a la E2E de
+    backend como secciones [10] y [11].
+  - **Resultado tras aplicar la regla 2.2:** las 9 tareas de la Fase 0 quedan validadas
+    funcionalmente, no solo con tests.
 
 - [ ] **0.9 · Long polling para recoger comandos** 🔜 *(opcional, para la Fase 3)*
   - **Por qué:** el polling de 1 segundo funciona y ya está optimizado, pero sigue siendo
@@ -742,6 +833,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-18 | **0.6b** Polling revertido a 1s + consulta de 3→1 + índice | `agent/src/services/command-poll.service.js`, `backend/src/services/command.service.js`, `backend/migrations/20261018_agent_commands_polling_index.sql` (nuevo), `README.md`, `ARCHITECTURE.md`, `backend/tests/integration/command.service.test.js` (nuevo), `backend/tests/integration/command-polling-cost.test.js` (nuevo), test del agente | unit **52** · integ 185→**199** · agente **6** · lint:com **OK** | 14 tests nuevos. Bug detectado por test: `UPDATE...RETURNING` no garantiza orden, se ordena en JS. Índice verificado con `EXPLAIN` + `enable_seqscan=off` |
 | 2026-10-18 | **0.8** Id no numérico filtraba PostgreSQL | `backend/src/middlewares/validate-params.middleware.js` (nuevo), `routes/server.routes.js`, `routes/admin-session.routes.js`, `routes/transfer.routes.js`, `routes/command.routes.js`, `backend/tests/integration/validate-params.test.js` (nuevo), test de `removed-endpoints`, `DOCUMENTACION.md` | unit **52** · integ 199→**206** · agente **6** | 7 tests que recorren **34 rutas × 12 ids inválidos**. Regresión validada desactivando el middleware. 0 fugas |
 | 2026-10-18 | **0.10** Validación E2E | `backend/scripts/e2e-validacion.js` (nuevo), `backend/package.json`, 2 tests de regresión en `validate-params.test.js`, `PLAN_REMEDIACION.md` | E2E **43/43** · unit **52** · integ 206→**208** · agente **6** | **Encontró un bug crítico de la 0.8**: matcher de rutas que hacía imposible abrir sesión administrativa. Regresión validada reintroduciendo el fallo |
+| 2026-10-18 | **0.11** Validación E2E del agente real | `serverhub-agent/scripts/e2e-agente.js` (nuevo), `serverhub-agent/package.json`, `backend/scripts/e2e-validacion.js`, `PLAN_REMEDIACION.md` | E2E agente **10/10** · E2E backend **50/50** · unit **52** · integ **208** | Ejecuta el agente real contra el backend real. Cerró los huecos de validación de 0.3 y 0.4 |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

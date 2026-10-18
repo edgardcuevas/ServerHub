@@ -721,6 +721,77 @@ function comprobar(
         JSON.stringify(panel).slice(0, 100)
     );
 
+    console.log("\n[10] Cabeceras de seguridad en respuestas reales");
+
+    const r = await fetch(`${BASE}/api/health`);
+
+    comprobar(
+        "la respuesta trae nosniff",
+        r.headers.get("x-content-type-options") === "nosniff",
+        r.headers.get("x-content-type-options")
+    );
+
+    comprobar(
+        "la respuesta trae SAMEORIGIN",
+        r.headers.get("x-frame-options") === "SAMEORIGIN",
+        r.headers.get("x-frame-options")
+    );
+
+    comprobar(
+        "la respuesta trae Referrer-Policy",
+        r.headers.get("referrer-policy") === "no-referrer",
+        r.headers.get("referrer-policy")
+    );
+
+    comprobar(
+        "la respuesta trae Content-Security-Policy",
+        !!r.headers.get("content-security-policy"),
+        "ausente"
+    );
+
+    const rCORS = await fetch(
+        `${BASE}/api/health`,
+        {
+            headers: {
+                Origin: "https://sitio-ajeno.example"
+            }
+        }
+    );
+
+    comprobar(
+        "un origen ajeno no se anuncia como permitido",
+        rCORS.headers.get("access-control-allow-origin") !==
+            "https://sitio-ajeno.example",
+        rCORS.headers.get("access-control-allow-origin")
+    );
+
+    console.log("\n[11] El endpoint de datos falsos no existe");
+
+    const info = await fetch(
+        `${BASE}/api/server/info`,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`
+            }
+        }
+    );
+
+    const infoBody =
+        await info.text();
+
+    comprobar(
+        "/api/server/info no devuelve datos",
+        !infoBody.includes("Mi VPS") &&
+        !infoBody.includes("Ubuntu 24.04"),
+        infoBody.slice(0, 90)
+    );
+
+    comprobar(
+        "/api/server/info no responde 200",
+        info.status !== 200,
+        `${info.status}`
+    );
+
     console.log(
         `\n=== ${pruebas - fallos}/${pruebas} comprobaciones correctas ===`
     );
