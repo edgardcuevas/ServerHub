@@ -10,6 +10,9 @@ dist/
 # Logs
 *.log
 
+# Runtime del agente (lock de instancia única)
+serverhub-agent/src/runtime/
+
 # Archivos del sistema
 .DS_Store
 Thumbs.db

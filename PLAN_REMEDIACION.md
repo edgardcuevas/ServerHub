@@ -655,13 +655,20 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 
 #### 2.1 · Backend — infraestructura nueva
 
-- [ ] **2.1a · Generalizar la utilidad de tokens**
+- [x] **2.1a · Generalizar la utilidad de tokens**
   - **Archivo:** nuevo `backend/src/utils/token.util.js`, **refactorizando** (no duplicando)
     `backend/src/utils/admin-session-token.util.js`
   - **Qué:** extraer la lógica HMAC+pepper ya existente y bien probada para que la usen tanto
     las sesiones administrativas como los refresh tokens. **Cuidado:** ese módulo tiene tests
     que verifican que NO expone el pepper. Esos tests deben seguir verdes.
   - **Verificar:** los tests de `admin-session-token.util.test.js` siguen verdes tras el refactor.
+  - **Nota:** `token.util.js` expone `createTokenUtil({ pepperEnvName, invalidTokenMessage,
+    invalidConfigMessage })`; el pepper se sigue leyendo en **cada** llamada, no al cargar el
+    módulo. `admin-session-token.util.js` queda como envoltorio que fija el pepper
+    `ADMIN_SESSION_TOKEN_PEPPER` y los mensajes, y mantiene exactamente los dos exports
+    públicos que el test comprueba con `Object.keys`. El test del pepper (no se exporta, no se
+    imprime, no depende de la BD) pasa sin cambios. Los 15 tests del fichero original siguen
+    verdes, y el ciclo real de sesión administrativa se revalida en la E2E del backend.
 
 - [ ] **2.1b · Tabla `refresh_tokens`**
   - **Archivo:** nuevo `backend/migrations/xxx_refresh_tokens.sql`
@@ -907,6 +914,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **1.2e** Paginación real de servidores | `backend/src/services/server.service.js`, `backend/src/controllers/server.controller.js`, `backend/tests/integration/server-pagination.test.js` (nuevo), `DOCUMENTACION.md` | integ **237** · E2E **58/58** | `page`/`limit` desde `req.query`, máximo 100 y `total` en la respuesta. `GET /api/server?limit=9999` se recorta; página fuera de rango devuelve vacío |
 | 2026-10-19 | **1.2f** Pool de PostgreSQL | `backend/src/config/db.js`, `backend/src/config/env.js`, `backend/tests/unit/config/db-pool.test.js` (nuevo), `DOCUMENTACION.md` | unit **62** | `max`, `idleTimeoutMillis` y `connectionTimeoutMillis` desde env, con respaldo seguro ante valores inválidos |
 | 2026-10-19 | **1.2g** Health check real | `backend/src/controllers/health.controller.js`, `backend/tests/unit/controllers/health.controller.test.js` (nuevo), `backend/tests/integration/health-route.test.js` (nuevo), `backend/scripts/e2e-validacion.js`, `DOCUMENTACION.md` | unit **62** · integ **237** · E2E **58/58** | `SELECT 1`; 503 al fallar (antes 500) e información del pool. El 503 se prueba inyectando un pool que rechaza; el 200, contra la ruta montada |
+| 2026-10-19 | **2.1a** Utilidad de tokens genérica | `backend/src/utils/token.util.js` (nuevo), `backend/src/utils/admin-session-token.util.js`, `DOCUMENTACION.md`, `.gitignore` | unit **62 pass / 0 fail** · integ **237 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | `createTokenUtil` extrae HMAC+pepper. El envoltorio de sesión administrativa conserva sus 2 exports y sus mensajes; los 15 tests del fichero original pasan sin cambios. El ciclo real de sesión administrativa se revalidó en la E2E |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

@@ -316,6 +316,8 @@ El backend compara la firma de forma segura y aplica limites de frecuencia por a
 
 El usuario verifica la contrasena administrativa del servidor y crea una sesion de 15 minutos. Las operaciones remotas envian su token en `X-Admin-Session`. El middleware valida usuario, servidor, token y expiracion; el logout elimina la sesion.
 
+El token nunca se guarda en claro: se almacena su HMAC-SHA256 con un pepper propio (`ADMIN_SESSION_TOKEN_PEPPER`). Esa utilidad vive en `backend/src/utils/token.util.js` y es generica, de modo que los refresh tokens (Fase 2) reutilizan la misma logica probada con su propio pepper y sus propios mensajes.
+
 ## 10. API y endpoints
 
 Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas requieren la autenticacion indicada por su middleware.
