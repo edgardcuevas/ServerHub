@@ -8,6 +8,13 @@ require("dotenv").config();
 const ADMIN_SESSION_PEPPER =
     process.env.ADMIN_SESSION_TOKEN_PEPPER;
 
+/**
+ * Peppers distintos para cada credencial: filtrar uno no
+ * debe permitir falsificar la otra.
+ */
+const REFRESH_TOKEN_PEPPER =
+    process.env.REFRESH_TOKEN_PEPPER;
+
 if (
     typeof ADMIN_SESSION_PEPPER !==
         "string" ||
@@ -21,6 +28,27 @@ if (
 
     console.error(
         "❌ Configuración de sesión administrativa inválida"
+    );
+
+    process.exit(1);
+
+}
+
+if (
+    typeof REFRESH_TOKEN_PEPPER !==
+        "string" ||
+    REFRESH_TOKEN_PEPPER.length < 64 ||
+    !/^[a-fA-F0-9]{64,}$/.test(
+        REFRESH_TOKEN_PEPPER
+    ) ||
+    REFRESH_TOKEN_PEPPER ===
+        process.env.JWT_SECRET ||
+    REFRESH_TOKEN_PEPPER ===
+        ADMIN_SESSION_PEPPER
+) {
+
+    console.error(
+        "❌ Configuración de refresh tokens inválida"
     );
 
     process.exit(1);
@@ -77,6 +105,9 @@ module.exports = {
 
     ADMIN_SESSION_TOKEN_PEPPER:
         ADMIN_SESSION_PEPPER,
+
+    REFRESH_TOKEN_PEPPER:
+        REFRESH_TOKEN_PEPPER,
 
     SSH_HOST: process.env.SSH_HOST,
     SSH_PORT: process.env.SSH_PORT,

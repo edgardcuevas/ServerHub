@@ -686,12 +686,25 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     sobre un esquema temporal aislado con su propia tabla `users`, y comprueba columnas,
     unicidad, FKs e índices.
 
-- [ ] **2.1c · Servicio de refresh tokens**
+- [x] **2.1c · Servicio de refresh tokens**
   - **Archivo:** nuevo `backend/src/services/refresh-token.service.js`
   - **Qué:** emitir, rotar, revocar. **Detección de reutilización**: si llega un refresh
     token ya rotado, se revoca **toda la familia** (robo de token detectado).
   - **Verificar:** tests unitarios — rotación OK, reutilización revoca la familia, token
     expirado rechazado, token de otro usuario rechazado.
+  - **Nota:** `issueRefreshToken`, `rotateRefreshToken` y `revokeRefreshToken`. La rotación
+    usa una transacción con `FOR UPDATE`, de modo que dos peticiones simultáneas no rotan el
+    mismo token dos veces. Un rechazo por reutilización **confirma** la revocación de la
+    familia antes de lanzar el error (si se lanzara dentro de la transacción, el `ROLLBACK`
+    desharía la revocación). Todos los fallos devuelven el mismo mensaje
+    (`"Refresh token inválido"`, `statusCode` 401) para no distinguir token inexistente,
+    caducado o reutilizado. `revokeRefreshToken` borra la fila y es idempotente.
+    `REFRESH_TOKEN_PEPPER` se valida al arrancar (`env.js`), con 64 hex y distinto de
+    `JWT_SECRET` y del pepper de sesión administrativa.
+  - **Sobre la verificación:** los casos son de **integración** y no unitarios, porque el
+    servicio es SQL: se prueban contra PostgreSQL real con 7 casos (`refresh-token.service.test.js`),
+    incluida la comprobación del estado de las filas tras cada operación. El recorrido HTTP
+    llega en 2.2b.
 
 - [ ] **2.1d · Middleware CSRF**
   - **Archivo:** nuevo `backend/src/middlewares/csrf.middleware.js`
@@ -924,6 +937,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **1.2g** Health check real | `backend/src/controllers/health.controller.js`, `backend/tests/unit/controllers/health.controller.test.js` (nuevo), `backend/tests/integration/health-route.test.js` (nuevo), `backend/scripts/e2e-validacion.js`, `DOCUMENTACION.md` | unit **62** · integ **237** · E2E **58/58** | `SELECT 1`; 503 al fallar (antes 500) e información del pool. El 503 se prueba inyectando un pool que rechaza; el 200, contra la ruta montada |
 | 2026-10-19 | **2.1a** Utilidad de tokens genérica | `backend/src/utils/token.util.js` (nuevo), `backend/src/utils/admin-session-token.util.js`, `DOCUMENTACION.md`, `.gitignore` | unit **62 pass / 0 fail** · integ **237 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | `createTokenUtil` extrae HMAC+pepper. El envoltorio de sesión administrativa conserva sus 2 exports y sus mensajes; los 15 tests del fichero original pasan sin cambios. El ciclo real de sesión administrativa se revalidó en la E2E |
 | 2026-10-19 | **2.1b** Tabla `refresh_tokens` | `backend/migrations/20261019_refresh_tokens.sql` (nuevo), `backend/tests/integration/refresh-tokens-migration.test.js` (nuevo), `DOCUMENTACION.md` | integ 237→**241 pass / 0 fail** | Migración aplicada **dos veces** en `serverhub_test` y `serverhub`. El test la ejecuta dos veces sobre un esquema temporal aislado y valida columnas, `UNIQUE (token_hash)`, FKs con CASCADE/SET NULL e índices |
+| 2026-10-19 | **2.1c** Servicio de refresh tokens | `backend/src/services/refresh-token.service.js` (nuevo), `backend/src/config/env.js`, `backend/tests/integration/refresh-token.service.test.js` (nuevo), `backend/tests/helpers/database.helper.js`, `backend/tests/unit/config/db-pool.test.js`, `DOCUMENTACION.md` | unit **62 pass / 0 fail** · integ 241→**248 pass / 0 fail** · E2E **58/58** | Emisión, rotación transaccional con `FOR UPDATE`, reutilización revoca la familia, caducidad, aislamiento entre usuarios y revocación idempotente. `REFRESH_TOKEN_PEPPER` validado al arrancar |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

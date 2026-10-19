@@ -138,6 +138,8 @@ La clave se genera desde `POST /api/registration-keys` y se utiliza una sola vez
 | `DB_POOL_CONNECTION_TIMEOUT_MS` | Espera maxima para obtener conexion | `5000` |
 | `DASHBOARD_WINDOW_HOURS` | Ventana del promedio del dashboard | `1` |
 | `JWT_SECRET` | Firma de JWT | Sin valor en codigo |
+| `ADMIN_SESSION_TOKEN_PEPPER` | Pepper HMAC de los tokens de sesion administrativa (64 hex, obligatorio, distinto de `JWT_SECRET`) | Sin valor en codigo |
+| `REFRESH_TOKEN_PEPPER` | Pepper HMAC de los refresh tokens (64 hex, obligatorio, distinto de `JWT_SECRET` y del anterior) | Sin valor en codigo |
 | `SSH_HOST` | Configuracion SSH disponible | Sin valor en codigo |
 | `SSH_PORT` | Configuracion SSH disponible | Sin valor en codigo |
 | `SSH_USER` | Configuracion SSH disponible | Sin valor en codigo |
@@ -182,6 +184,8 @@ Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f`
 ### Usuarios
 
 `POST /api/auth/register` crea un usuario con contrasena hash mediante bcrypt. `POST /api/auth/login` devuelve un JWT con una duracion de 24 horas. Las rutas de usuario protegidas esperan `Authorization: Bearer <token>`.
+
+Los refresh tokens viven en `backend/src/services/refresh-token.service.js`. Emiten una familia por login, rotan en cada uso y guardan solo el HMAC del token. Si se presenta un token ya rotado, se revoca la familia entera: esa reutilizacion solo puede venir de una copia. Su pepper (`REFRESH_TOKEN_PEPPER`) se valida al arrancar y debe ser distinto de los demas secretos.
 
 ### Limites de frecuencia en el login y el registro
 

@@ -20,6 +20,10 @@ process.env.ADMIN_SESSION_TOKEN_PEPPER =
     "9f86d081884c7d659a2feaa0c55ad015" +
     "a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
+process.env.REFRESH_TOKEN_PEPPER =
+    "2c7e4a9f1b6d8035af27c9e4b1d08a63" +
+    "5e2b7f9a1c4d8e306b5a7c9e2f1d4a60";
+
 function cargarPool() {
 
     delete require.cache[
