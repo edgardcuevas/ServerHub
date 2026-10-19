@@ -5,11 +5,6 @@ const {
     createAuditLog
 } = require("./audit.service");
 
-const {
-    createAlert,
-    resolveAlert
-} = require("./alert.service");
-
 /**
  * Codigo SQLSTATE de violacion de unicidad.
  */
@@ -314,26 +309,15 @@ async function saveStats(agentId, data) {
         );
     }
 
-    const agentResult = await pool.query(
-        `
-        SELECT server_id
-        FROM agents
-        WHERE id = $1
-        `,
-        [agentId]
-    );
-
-    const agent = agentResult.rows[0];
-
-    if (!agent) {
-        throw new Error(
-            "Agente no encontrado"
-        );
-    }
-
-    const serverId =
-        agent.server_id;
-
+    /**
+     * Una sola sentencia: comprobar que el agente existe e
+     * insertar la muestra. Si no hay agente no se inserta
+     * nada y rowCount lo delata.
+     *
+     * Los umbrales se evaluan en metric-alerts.job cada 5
+     * minutos: antes esta funcion hacia 6-8 consultas por
+     * muestra y con 100 agentes eran ~80 consultas/s fijas.
+     */
     const result = await pool.query(
         `
         INSERT INTO server_metrics
@@ -343,7 +327,13 @@ async function saveStats(agentId, data) {
             ram_usage,
             disk_usage
         )
-        VALUES ($1, $2, $3, $4)
+        SELECT
+            id,
+            $2,
+            $3,
+            $4
+        FROM agents
+        WHERE id = $1
         RETURNING *
         `,
         [
@@ -354,53 +344,10 @@ async function saveStats(agentId, data) {
         ]
     );
 
-    if (cpu > 90) {
+    if (result.rowCount === 0) {
 
-        await createAlert(
-            serverId,
-            "CPU_HIGH",
-            `CPU al ${cpu}%`
-        );
-
-    } else {
-
-        await resolveAlert(
-            serverId,
-            "CPU_HIGH"
-        );
-
-    }
-
-    if (ram > 90) {
-
-        await createAlert(
-            serverId,
-            "RAM_HIGH",
-            `RAM al ${ram}%`
-        );
-
-    } else {
-
-        await resolveAlert(
-            serverId,
-            "RAM_HIGH"
-        );
-
-    }
-
-    if (disk > 90) {
-
-        await createAlert(
-            serverId,
-            "DISK_HIGH",
-            `Disco al ${disk}%`
-        );
-
-    } else {
-
-        await resolveAlert(
-            serverId,
-            "DISK_HIGH"
+        throw new Error(
+            "Agente no encontrado"
         );
 
     }

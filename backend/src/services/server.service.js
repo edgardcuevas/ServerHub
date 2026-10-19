@@ -74,41 +74,92 @@ async function createServer(userId, data) {
     return safeServer;
 
 }
+const SERVERS_LIMIT_DEFAULT = 50;
+
+const SERVERS_LIMIT_MAX = 100;
+
+function serverPageOptions(
+    options = {}
+) {
+
+    const requestedPage =
+        Number(options.page);
+
+    const requestedLimit =
+        Number(options.limit);
+
+    const page =
+        Number.isInteger(requestedPage) &&
+        requestedPage > 0
+            ? requestedPage
+            : 1;
+
+    let limit =
+        Number.isInteger(requestedLimit) &&
+        requestedLimit > 0
+            ? requestedLimit
+            : SERVERS_LIMIT_DEFAULT;
+
+    if (limit > SERVERS_LIMIT_MAX) {
+        limit = SERVERS_LIMIT_MAX;
+    }
+
+    return {
+        page,
+        limit
+    };
+
+}
+
 async function getServers(
     userId,
-    page = 1,
-    limit = 50
+    options = {}
 ) {
+
+    const {
+        page,
+        limit
+    } = serverPageOptions(options);
+
     const offset =
-    (page - 1) * limit;
+        (page - 1) * limit;
 
-const result = await pool.query(
-    `
-    SELECT
-        s.id,
-        s.user_id,
-        s.name,
-        s.description,
-        s.status,
-        s.created_at,
-        s.updated_at,
-        a.last_seen
-    FROM servers s
-    LEFT JOIN agents a
-        ON a.server_id = s.id
-    WHERE s.user_id = $1
-    ORDER BY s.id ASC
-    LIMIT $2
-    OFFSET $3
-    `,
-    [
-        userId,
-        limit,
-        offset
-    ]
-);
+    const totalResult = await pool.query(
+        `
+        SELECT COUNT(*)::int AS total
+        FROM servers
+        WHERE user_id = $1
+        `,
+        [userId]
+    );
 
-    return result.rows.map(server => {
+    const result = await pool.query(
+        `
+        SELECT
+            s.id,
+            s.user_id,
+            s.name,
+            s.description,
+            s.status,
+            s.created_at,
+            s.updated_at,
+            a.last_seen
+        FROM servers s
+        LEFT JOIN agents a
+            ON a.server_id = s.id
+        WHERE s.user_id = $1
+        ORDER BY s.id ASC
+        LIMIT $2
+        OFFSET $3
+        `,
+        [
+            userId,
+            limit,
+            offset
+        ]
+    );
+
+    const servers = result.rows.map(server => {
 
         let connectionStatus = "offline";
 
@@ -132,6 +183,14 @@ const result = await pool.query(
         };
 
     });
+
+    return {
+        servers,
+        total:
+            totalResult.rows[0].total,
+        page,
+        limit
+    };
 
 }
 

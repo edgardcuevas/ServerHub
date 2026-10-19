@@ -19,6 +19,12 @@ const {
     "./jobs/admin-session-cleanup.job"
 );
 
+const {
+    startMetricAlertsJob
+} = require(
+    "./jobs/metric-alerts.job"
+);
+
 async function startServer() {
     try {
         // Verificar conexión con PostgreSQL
@@ -28,6 +34,7 @@ async function startServer() {
         startMetricsCleanupJob();
         startAgentOfflineJob();
         startAdminSessionCleanupJob();
+        startMetricAlertsJob();
 
         // Iniciar servidor Express
         app.listen(PORT, () => {

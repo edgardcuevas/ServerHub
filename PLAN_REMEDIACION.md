@@ -247,19 +247,19 @@ Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
 > La base de datos de pruebas **sí está disponible** (`DATABASE_URL_TEST` en `backend/.env`),
 > así que los tests de integración se ejecutan de verdad y son parte del criterio 1.
 
-**Estado actual tras la Fase 0** (2026-10-18):
+**Estado actual tras la Fase 1.2** (2026-10-19):
 
 | Nivel | Antes | Ahora |
 |---|---|---|
-| Backend unit | 44 | **52** |
-| Backend integ. | 163 | **208** |
+| Backend unit | 44 | **62** |
+| Backend integ. | 163 | **237** |
 | Agente | *no existía* | **6** |
-| **E2E backend** | *no existía* | **50 comprobaciones** |
+| **E2E backend** | *no existía* | **58 comprobaciones** |
 | **E2E agente** | *no existía* | **10 comprobaciones** |
 | Frontend build | ✅ | ✅ |
 | Frontend lint | 7 errores | 7 errores (baseline intacto) |
 
-**266 tests + 60 comprobaciones E2E.**
+**305 tests + 68 comprobaciones E2E.**
 
 ---
 
@@ -570,7 +570,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     la misma consulta dio 8x y 130x en dos ejecuciones seguidas.
   - **La métrica es "filas leídas" y "bloques", no "filas del nodo raíz".** El nodo raíz de
     un agregado siempre devuelve 1, y hacía creer que ambas consultas leían lo mismo.
-- [ ] **1.2b · `checkOfflineAgents` en una sola consulta**
+- [x] **1.2b · `checkOfflineAgents` en una sola consulta**
   - **Archivo:** `backend/src/services/alert.service.js:110-139`
   - **Problema:** itera **todos** los agentes y hace 1-2 queries secuenciales cada uno,
     cada 5 minutos. Con 500 agentes son ~750 queries secuenciales por pasada.
@@ -580,8 +580,13 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     devuelve `null` si ya existe una sin resolver — hay que preservar esa semántica.
   - **Verificar:** test de integración que confirme que se crea la alerta, que no duplica en
     la siguiente pasada, y que se resuelve cuando el agente vuelve.
+  - **Nota:** los dos CTE (`inserted` y `resolved`) tocan conjuntos disjuntos de alertas, así
+    que no necesitan verse entre sí. Un agente con `last_seen` nulo se ignora igual que antes:
+    ni crea ni resuelve. La resolución solo alcanza a agentes con heartbeat reciente, para no
+    resolver alertas de servidores sin agente. Test que además cuenta que es **una sola**
+    consulta para varios agentes.
 
-- [ ] **1.2c · Alertas fuera del camino crítico de métricas**
+- [x] **1.2c · Alertas fuera del camino crítico de métricas**
   - **Archivo:** `backend/src/services/agent.service.js:286-408`
   - **Problema:** `saveStats` hace **6-8 queries** por cada muestra de métricas (insert + 3
     SELECT + 3 INSERT/UPDATE de alertas). Con 100 agentes a 10s: ~80 queries/s permanentes.
@@ -589,15 +594,26 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     evaluación de umbrales (90%) a un job cada 5 minutos.
   - **Verificar:** test que confirme que una métrica alta sigue generando alerta, ahora vía
     el job. Los 44 tests unitarios siguen verdes.
+  - **Nota:** `saveStats` comprueba que el agente existe e inserta con un solo
+    `INSERT ... SELECT ... FROM agents WHERE id = $1`; si `rowCount` es 0, el agente no
+    existía. El job nuevo es `backend/src/jobs/metric-alerts.job.js` (`*/5 * * * *`, con
+    guarda de no-solapamiento), registrado en `server.js`. Evalúa la **última** métrica de
+    cada agente con `DISTINCT ON (agent_id)`: la alerta refleja el último valor conocido,
+    igual que antes. Un agente sin métricas no genera ni resuelve nada.
 
-- [ ] **1.2d · Paginación de alertas**
+- [x] **1.2d · Paginación de alertas**
   - **Archivos:** `backend/src/services/alert.service.js:73-91` (`getAlerts`) y `:142-160`
     (`getActiveAlerts`)
   - **Problema:** `ORDER BY created_at DESC` **sin `LIMIT`** → devuelve el histórico completo.
   - **Qué:** añadir `LIMIT` (por defecto 100) con cursor por `created_at`.
   - **Verificar:** con 10.000 alertas en la BD, la respuesta trae ≤100.
+  - **Nota:** máximo 200; el cursor se formatea en PostgreSQL con `to_char` (microsegundos)
+    porque `created_at` es `timestamp` sin zona y `Date` de JS solo conserva milisegundos:
+    truncar podría saltarse filas. Se pide `limit + 1` para saber si hay página siguiente sin
+    un `COUNT` extra, y la respuesta añade `nextCursor`. Un cursor mal formado es **400**, no
+    500. El controlador devuelve el `statusCode` del error cuando existe.
 
-- [ ] **1.2e · Paginación real de servidores**
+- [x] **1.2e · Paginación real de servidores**
   - **Archivo:** `backend/src/services/server.service.js:77-136` y el controlador que lo llama
   - **Problema:** `limit = 50` hardcodeado, el controlador nunca pasa `page`/`limit`, y el
     frontend no puede paginar.
@@ -605,20 +621,31 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     y devolver también el total.
   - **Verificar:** `GET /api/server?page=2&limit=10` devuelve 10 distintos; `limit=9999` se
     recorta.
+  - **Nota:** `getServers(userId, options)` devuelve `{ servers, total, page, limit }`. El
+    controlador responde con esas claves y mantiene `servers` (el frontend no cambia). Un
+    `page` o `limit` inválido cae en el valor por defecto (1 y 50); una página fuera de rango
+    devuelve lista vacía y `total` correcto, no un error. Verificado también en la E2E.
 
-- [ ] **1.2f · Configurar el pool de PostgreSQL**
+- [x] **1.2f · Configurar el pool de PostgreSQL**
   - **Archivo:** `backend/src/config/db.js:11`
   - **Problema:** `new Pool({...})` con **defaults** → 10 clientes máximo.
   - **Qué:** añadir `max`, `idleTimeoutMillis`, `connectionTimeoutMillis`, leídos de `env`.
   - **Verificar:** `SHOW max_connections` del cliente vs valor configurado; la app aguanta más
     concurrencia sin `pool.end()`.
+  - **Nota:** `DB_POOL_MAX` (10), `DB_POOL_IDLE_TIMEOUT_MS` (10000) y
+    `DB_POOL_CONNECTION_TIMEOUT_MS` (5000). Un valor vacío, no numérico o no positivo cae en
+    el valor por defecto: no puede dejar el pool a cero ni desactivar los timeouts.
 
-- [ ] **1.2g · Health check real**
+- [x] **1.2g · Health check real**
   - **Archivo:** `backend/src/controllers/health.controller.js`
   - **Problema:** devuelve JSON estático. No comprueba la BD, así que un orquestador daría el
     backend por sano con la BD caída.
   - **Qué:** ejecutar `SELECT 1` y devolver `503` si falla. Añadir `pool` a la respuesta.
   - **Verificar:** parar PostgreSQL → `/api/health` devuelve 503; arrancarlo → 200.
+  - **Nota:** ya ejecutaba `SELECT NOW()` pero devolvía **500**. Ahora es `SELECT 1`, `503` al
+    fallar y el cuerpo incluye `pool` (`total`, `idle`, `waiting`) en ambos casos. El caso
+    503 se cubre con una prueba unitaria que inyecta un pool que rechaza; el 200 real, contra
+    la ruta montada. Verificado también en la E2E.
 
 ---
 
@@ -874,6 +901,12 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-18 | **0.11** Validación E2E del agente real | `serverhub-agent/scripts/e2e-agente.js` (nuevo), `serverhub-agent/package.json`, `backend/scripts/e2e-validacion.js`, `PLAN_REMEDIACION.md` | E2E agente **10/10** · E2E backend **50/50** · unit **52** · integ **208** | Ejecuta el agente real contra el backend real. Cerró los huecos de validación de 0.3 y 0.4 |
 | 2026-10-18 | **1.0 + 1.1** Preflight e índices | `backend/scripts/db-preflight.js` (nuevo), `backend/scripts/verificar-indices.js` (nuevo), `backend/migrations/20261018_performance_indexes.sql` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | unit **52** · integ **208** · E2E **50/50** · E2E agente **10/10** | 4 índices verificados con `EXPLAIN` sobre 120k filas (ROLLBACK). El preflight evitó un índice redundante |
 | 2026-10-18 | **1.2a** Ventana del dashboard | `backend/src/services/dashboard.service.js`, `backend/scripts/db-medir-dashboard.js` (nuevo), `backend/migrations/20261018_performance_indexes.sql` (+1 índice), `backend/scripts/verificar-indices.js`, `backend/tests/integration/dashboard.service.test.js` (nuevo), `backend/package.json`, `DOCUMENTACION.md` | unit **52** · integ 208→**215** · E2E **50/50** | Medido: 600-1200 ms → 10-20 ms (50-120x). Índice `created_at` añadido porque `(agent_id, created_at)` hacía 301 búsquedas |
+| 2026-10-19 | **1.2b** `checkOfflineAgents` en una consulta | `backend/src/services/alert.service.js`, `backend/tests/integration/alert.service.test.js` (nuevo) | unit **62** · integ 237 · E2E **58/58** | De ~750 consultas por pasada (500 agentes) a **1**. 5 tests: crea, no duplica, resuelve, ignora `last_seen` nulo y confirma una sola consulta. Semántica de `createAlert` preservada |
+| 2026-10-19 | **1.2c** Alertas fuera del camino de métricas | `backend/src/services/agent.service.js`, `backend/src/services/alert.service.js`, `backend/src/jobs/metric-alerts.job.js` (nuevo), `backend/src/server.js`, `backend/tests/integration/metric-alerts.test.js` (nuevo), `backend/tests/unit/jobs/metric-alerts.job.test.js` (nuevo), `DOCUMENTACION.md` | unit 52→**62** · integ 215→**237** · E2E **58/58** | `saveStats` de 6-8 consultas a **1** (verificado contando llamadas). Job `*/5` con guarda. La alerta sale del job y la E2E la ve por `GET /api/alerts` |
+| 2026-10-19 | **1.2d** Paginación de alertas | `backend/src/services/alert.service.js`, `backend/src/controllers/alert.controller.js`, `backend/tests/integration/alert-pagination.test.js` (nuevo), `DOCUMENTACION.md` | integ **237** · E2E **58/58** | Con 10.000 alertas devuelve 100 (máx 200) y `nextCursor`. Cursor formateado en SQL con microsegundos; cursor inválido → 400 |
+| 2026-10-19 | **1.2e** Paginación real de servidores | `backend/src/services/server.service.js`, `backend/src/controllers/server.controller.js`, `backend/tests/integration/server-pagination.test.js` (nuevo), `DOCUMENTACION.md` | integ **237** · E2E **58/58** | `page`/`limit` desde `req.query`, máximo 100 y `total` en la respuesta. `GET /api/server?limit=9999` se recorta; página fuera de rango devuelve vacío |
+| 2026-10-19 | **1.2f** Pool de PostgreSQL | `backend/src/config/db.js`, `backend/src/config/env.js`, `backend/tests/unit/config/db-pool.test.js` (nuevo), `DOCUMENTACION.md` | unit **62** | `max`, `idleTimeoutMillis` y `connectionTimeoutMillis` desde env, con respaldo seguro ante valores inválidos |
+| 2026-10-19 | **1.2g** Health check real | `backend/src/controllers/health.controller.js`, `backend/tests/unit/controllers/health.controller.test.js` (nuevo), `backend/tests/integration/health-route.test.js` (nuevo), `backend/scripts/e2e-validacion.js`, `DOCUMENTACION.md` | unit **62** · integ **237** · E2E **58/58** | `SELECT 1`; 503 al fallar (antes 500) e información del pool. El 503 se prueba inyectando un pool que rechaza; el 200, contra la ruta montada |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

@@ -44,13 +44,14 @@ async function createServer(req, res) {
 async function getServers(req, res) {
     try {
 
-        const servers = await serverService.getServers(
-            req.user.id
+        const resultado = await serverService.getServers(
+            req.user.id,
+            req.query
         );
 
         res.json({
             success: true,
-            servers
+            ...resultado
         });
 
     } catch (error) {

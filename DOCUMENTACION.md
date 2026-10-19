@@ -36,7 +36,7 @@ flowchart TD
 5. El agente envia heartbeat y metricas cada 10 segundos.
 6. El frontend consulta el dashboard cada 20 segundos y el detalle de servidor cada 15 segundos.
 
-El backend comprueba la conexion a PostgreSQL antes de iniciar. Ejecuta una tarea de deteccion de agentes offline cada 5 minutos y una limpieza diaria de metricas con mas de 90 dias, programada a las 03:00.
+El backend comprueba la conexion a PostgreSQL antes de iniciar. Ejecuta una tarea de deteccion de agentes offline cada 5 minutos, una evaluacion de umbrales de CPU, RAM y disco cada 5 minutos y una limpieza diaria de metricas con mas de 90 dias, programada a las 03:00.
 
 ## 4. Tecnologias
 
@@ -133,6 +133,10 @@ La clave se genera desde `POST /api/registration-keys` y se utiliza una sola vez
 | `DB_NAME` | Base de datos | Sin valor en codigo |
 | `DB_USER` | Usuario PostgreSQL | Sin valor en codigo |
 | `DB_PASSWORD` | Contrasena PostgreSQL | Sin valor en codigo |
+| `DB_POOL_MAX` | Clientes maximos del pool | `10` |
+| `DB_POOL_IDLE_TIMEOUT_MS` | Tiempo maximo de un cliente inactivo | `10000` |
+| `DB_POOL_CONNECTION_TIMEOUT_MS` | Espera maxima para obtener conexion | `5000` |
+| `DASHBOARD_WINDOW_HOURS` | Ventana del promedio del dashboard | `1` |
 | `JWT_SECRET` | Firma de JWT | Sin valor en codigo |
 | `SSH_HOST` | Configuracion SSH disponible | Sin valor en codigo |
 | `SSH_PORT` | Configuracion SSH disponible | Sin valor en codigo |
@@ -165,7 +169,7 @@ El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`,
 - Un usuario es propietario de sus servidores.
 - Una clave de registro vence en 24 horas y se marca como usada al registrar el agente.
 - El token del agente dura 90 dias y puede renovarse preventivamente cuando quedan 15 dias o menos.
-- CPU, RAM y disco validos estan entre 0 y 100. Se crea alerta cuando el valor es estrictamente mayor que 90 y se resuelve cuando vuelve a 90 o menos.
+- CPU, RAM y disco validos estan entre 0 y 100. El job de umbrales (cada 5 minutos) crea alerta cuando la ultima metrica supera 90 y la resuelve cuando vuelve a 90 o menos.
 - Un agente se considera offline cuando su ultimo heartbeat supera 2 minutos o no existe.
 - No se duplican alertas activas del mismo tipo para un servidor.
 - Las metricas de mas de 90 dias se eliminan en la tarea de limpieza.
@@ -322,6 +326,8 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 |---|---|---|
 | GET | `/api/health` | Publico |
 | GET | `/api/server/health` | Publico |
+
+`/api/health` ejecuta `SELECT 1` y responde 503 si la base no responde; incluye el estado del pool (`total`, `idle`, `waiting`).
 | POST | `/api/auth/register` | Publico |
 | POST | `/api/auth/login` | Publico |
 | GET | `/api/auth/profile` | JWT |
@@ -341,6 +347,8 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 | POST | `/api/server/:id/verify-password` | JWT |
 | GET | `/api/dashboard` | JWT |
 
+`GET /api/server` acepta `page` y `limit` (maximo 100) y devuelve tambien `total`.
+
 ### Claves, agentes y alertas
 
 | Metodo | Ruta | Acceso |
@@ -355,6 +363,8 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 | POST | `/api/agent/token-info` | Agente |
 | GET | `/api/alerts` | JWT |
 | GET | `/api/alerts/active` | JWT |
+
+Ambas rutas de alertas devuelven 100 elementos por defecto (maximo 200) y un `nextCursor` para pedir la pagina siguiente.
 
 ### Sesiones, servicios y archivos
 

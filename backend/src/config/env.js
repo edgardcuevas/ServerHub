@@ -27,6 +27,27 @@ if (
 
 }
 
+/**
+ * Numero entero positivo desde el entorno, o el valor por
+ * defecto. Una variable vacia o mal puesta no debe reducir el
+ * pool a cero ni desactivar los timeouts.
+ */
+function positiveIntFromEnv(
+    value,
+    fallback
+) {
+
+    const parsed = Number(value);
+
+    return (
+        Number.isInteger(parsed) &&
+        parsed > 0
+    )
+        ? parsed
+        : fallback;
+
+}
+
 module.exports = {
     PORT: process.env.PORT || 3000,
 
@@ -36,6 +57,23 @@ module.exports = {
     DB_USER: process.env.DB_USER,
     JWT_SECRET: process.env.JWT_SECRET,
     DB_PASSWORD: process.env.DB_PASSWORD,
+
+    DB_POOL_MAX: positiveIntFromEnv(
+        process.env.DB_POOL_MAX,
+        10
+    ),
+
+    DB_POOL_IDLE_TIMEOUT_MS:
+        positiveIntFromEnv(
+            process.env.DB_POOL_IDLE_TIMEOUT_MS,
+            10000
+        ),
+
+    DB_POOL_CONNECTION_TIMEOUT_MS:
+        positiveIntFromEnv(
+            process.env.DB_POOL_CONNECTION_TIMEOUT_MS,
+            5000
+        ),
 
     ADMIN_SESSION_TOKEN_PEPPER:
         ADMIN_SESSION_PEPPER,

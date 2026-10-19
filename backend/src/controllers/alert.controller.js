@@ -8,19 +8,26 @@ async function getAlerts(
 
     try {
 
-        const alerts =
+        const {
+            alerts,
+            nextCursor
+        } =
             await alertService.getAlerts(
-                req.user.id
+                req.user.id,
+                req.query
             );
 
         res.json({
             success: true,
-            alerts
+            alerts,
+            nextCursor
         });
 
     } catch (error) {
 
-        res.status(500).json({
+        res.status(
+            error.statusCode || 500
+        ).json({
             success: false,
             message: error.message
         });
@@ -36,19 +43,26 @@ async function getActiveAlerts(
 
     try {
 
-        const alerts =
+        const {
+            alerts,
+            nextCursor
+        } =
             await alertService.getActiveAlerts(
-                req.user.id
+                req.user.id,
+                req.query
             );
 
         res.json({
             success: true,
-            alerts
+            alerts,
+            nextCursor
         });
 
     } catch (error) {
 
-        res.status(500).json({
+        res.status(
+            error.statusCode || 500
+        ).json({
             success: false,
             message: error.message
         });

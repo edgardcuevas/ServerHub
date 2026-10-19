@@ -371,7 +371,7 @@ function comprobar(
         "/api/agent/stats",
         agentToken,
         agentSecret,
-        { cpu: 42.5, ram: 61, disk: 30 }
+        { cpu: 95, ram: 61, disk: 30 }
     );
 
     comprobar(
@@ -696,6 +696,23 @@ function comprobar(
         health.status === 200
     );
 
+    comprobar(
+        "health incluye el estado del pool",
+        typeof health.body.pool?.total === "number",
+        JSON.stringify(health.body).slice(0, 90)
+    );
+
+    const poolConfig =
+        require("../src/config/db");
+
+    comprobar(
+        "el pool usa el maximo configurado",
+        poolConfig.options.max >= 1 &&
+        poolConfig.options
+            .connectionTimeoutMillis > 0,
+        `max=${poolConfig.options.max}`
+    );
+
     const dashboard = await call(
         "GET", "/api/dashboard",
         { token }
@@ -790,6 +807,88 @@ function comprobar(
         "/api/server/info no responde 200",
         info.status !== 200,
         `${info.status}`
+    );
+
+    console.log("\n[12] Correcciones de consultas (Fase 1.2)");
+
+    const pagina1 = await call(
+        "GET", "/api/server?page=1&limit=1",
+        { token }
+    );
+
+    comprobar(
+        "GET /api/server pagina con limit=1",
+        pagina1.status === 200 &&
+        pagina1.body.servers?.length === 1 &&
+        pagina1.body.limit === 1,
+        JSON.stringify(pagina1.body).slice(0, 120)
+    );
+
+    comprobar(
+        "la respuesta de servidores trae el total",
+        typeof pagina1.body.total === "number" &&
+        pagina1.body.total >= 1,
+        String(pagina1.body.total)
+    );
+
+    const paginaRecortada = await call(
+        "GET", "/api/server?limit=9999",
+        { token }
+    );
+
+    comprobar(
+        "limit=9999 se recorta a 100",
+        paginaRecortada.body.limit === 100,
+        String(paginaRecortada.body.limit)
+    );
+
+    /**
+     * El pico (cpu 95) ya lo reporto el agente en [4]: la
+     * cuota de /api/agent/stats es de una peticion cada
+     * pocos segundos y repetirla aqui daria 429. Lo que se
+     * valida ahora es que el job lo evalua y que el
+     * frontend ve la alerta por la ruta paginada.
+     */
+    const {
+        runMetricAlerts
+    } = require(
+        "../src/jobs/metric-alerts.job"
+    );
+
+    const pasada =
+        await runMetricAlerts("e2e");
+
+    comprobar(
+        "el job evalua los umbrales",
+        pasada.failed === false,
+        JSON.stringify(pasada)
+    );
+
+    const alertas = await call(
+        "GET", "/api/alerts",
+        { token }
+    );
+
+    comprobar(
+        "GET /api/alerts responde y pagina",
+        alertas.status === 200 &&
+        Array.isArray(alertas.body.alerts) &&
+        alertas.body.alerts.length <= 100 &&
+        "nextCursor" in alertas.body,
+        JSON.stringify(alertas.body).slice(0, 120)
+    );
+
+    comprobar(
+        "la alerta CPU_HIGH creada por el job es visible",
+        alertas.body.alerts?.some(
+            alerta =>
+                alerta.type === "CPU_HIGH" &&
+                alerta.server_id === serverId
+        ),
+        JSON.stringify(
+            alertas.body.alerts
+                ?.slice(0, 3)
+        )
     );
 
     console.log(
