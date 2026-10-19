@@ -247,19 +247,21 @@ Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
 > La base de datos de pruebas **sí está disponible** (`DATABASE_URL_TEST` en `backend/.env`),
 > así que los tests de integración se ejecutan de verdad y son parte del criterio 1.
 
-**Estado actual tras la Fase 1.2** (2026-10-19):
+**Estado actual tras la Fase 2.2b y el cierre del frontend de la Fase 2** (2026-10-19):
 
 | Nivel | Antes | Ahora |
 |---|---|---|
-| Backend unit | 44 | **62** |
-| Backend integ. | 163 | **237** |
-| Agente | *no existía* | **6** |
-| **E2E backend** | *no existía* | **58 comprobaciones** |
+| Backend unit | 44 | **75** |
+| Backend integ. | 163 | **268** |
+| Agente | *no existía* | **10** |
+| **E2E backend** | *no existía* | **70 comprobaciones** |
 | **E2E agente** | *no existía* | **10 comprobaciones** |
 | Frontend build | ✅ | ✅ |
 | Frontend lint | 7 errores | 7 errores (baseline intacto) |
 
-**305 tests + 68 comprobaciones E2E.**
+**353 tests + 80 comprobaciones E2E.** El flujo de cookies del frontend se validó además en un
+Chrome real: login, recarga, expiración de `sh_at` con refresh automático, logout y bloqueo de
+`/dashboard` sin sesión.
 
 ---
 
@@ -788,15 +790,22 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 
 #### 2.3 · Frontend
 
-- [ ] **2.3a · `apiClient.js` — credenciales y reintento**
+- [x] **2.3a · `apiClient.js` — credenciales y reintento**
   - **Archivo:** `frontend/src/services/apiClient.js`
   - **Qué:** añadir `credentials: 'include'`, **eliminar** `localStorage.getItem("token")`, e
     implementar **reintento único**: si llega 401 → llamar a `/api/auth/refresh` → si también
     falla, redirigir a `/login`.
   - **Ojo crítico:** el código actual redirige a `/login` **inmediatamente** ante cualquier
     401. Con ese comportamiento el refresh **nunca** se intentará. Hay que reescribir el flujo.
+  - **Nota:** `apiFetch(ruta, opciones)` centraliza `credentials`, la cabecera CSRF y el
+    reintento; `apiRequest` devuelve la `Response` cruda para descargas/subidas. El token CSRF
+    vive en memoria (`setCsrfToken`) con respaldo en la cookie legible `sh_csrf` para
+    sobrevivir a recargas. Varias peticiones simultáneas comparten **una sola** promesa de
+    refresh (rotar dos veces se detectaría como reutilización). `handleResponse` se conserva
+    como adaptador temporal. Las rutas de login/registro/refresh quedan exentas del reintento
+    para no perder el mensaje de error.
 
-- [ ] **2.3b · Quitar `Authorization: Bearer` de los servicios**
+- [x] **2.3b · Quitar `Authorization: Bearer` de los servicios**
   - **Archivos:** los ~10 ficheros de `frontend/src/services/` que añaden el header
     (`authService.js`, `adminSessionService.js`, `serverService.js`, `fileService.js`,
     `serviceService.js`, `systemService.js`, `dashboardService.js`, `alertService.js`,
@@ -804,13 +813,21 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
   - **Qué:** eliminar el header y añadir `credentials: 'include'`.
   - **Ojo:** `adminSessionService.js` mantiene su token propio de sesión administrativa
     (`x-admin-session`), que **no** cambia — ese sigue en `sessionStorage` y en cabecera.
+  - **Nota:** todos los servicios usan ya `apiFetch`/`apiRequest`; los componentes dejaron de
+    leer `localStorage.getItem("token")` y de pasar el token como primer argumento. La sesión
+    administrativa sigue viajando en `x-admin-session` (su token no se toca).
 
-- [ ] **2.3c · `ProtectedRoute` valida contra `/profile`**
+- [x] **2.3c · `ProtectedRoute` valida contra `/profile`**
   - **Archivo:** `frontend/src/components/routing/ProtectedRoute.jsx`
   - **Qué:** ya no puede leer el token de `localStorage`. Debe llamar a `/api/auth/profile`
     (o usar un contexto de autenticación en memoria).
   - **Verificar:** ruta protegida sin sesión → redirige; con sesión → entra; al pulsar
     atrás tras logout → no entra.
+  - **Nota:** `ProtectedRoute` y `GuestRoute` consultan `/api/auth/profile`. La primera
+    permite el refresh automático (un `sh_at` caducado con `sh_rt` válido no expulsa al
+    usuario); la segunda usa `sinReintento` para que `/register` no rebote a `/login` sin
+    sesión. Mientras se resuelve la consulta, `ProtectedRoute` no pinta nada para evitar el
+    parpadeo del login.
 
 ---
 
@@ -980,6 +997,9 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **2.1e** Validador de registro | `backend/src/validators/auth.validator.js` (nuevo), `backend/src/routes/auth.routes.js`, `backend/tests/unit/validators/auth.validator.test.js` (nuevo), `backend/tests/integration/auth-validator-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 70→**75 pass / 0 fail** · integ 253→**257 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | Joi en `/register` (no en login): nombre 2–80, correo válido y contraseña 10–72 con mayúscula, minúscula y dígito. Verificado que un usuario con contraseña corta anterior a la política sigue entrando |
 | 2026-10-19 | **2.2a** Auth por cookie con fallback | `backend/src/middlewares/auth.middleware.js`, `backend/tests/integration/auth-cookie.middleware.test.js` (nuevo), `DOCUMENTACION.md` | integ 257→**262 pass / 0 fail** · E2E **58/58** · unit **75** | `sh_at` con prioridad sobre `Authorization: Bearer`; la cabecera sigue aceptándose. Verificado con JWT firmado en la prueba: cookie sola, cabecera sola y cookie inválida que gana a una cabecera válida |
 | 2026-10-19 | **2.2b** Refresh y logout | `backend/src/controllers/auth.controller.js`, `backend/src/routes/auth.routes.js`, `backend/src/services/auth.service.js`, `backend/src/utils/cookie.util.js`, `backend/tests/integration/auth-refresh-logout-route.test.js` (nuevo), `backend/tests/integration/auth-validator-route.test.js`, `backend/scripts/e2e-validacion.js`, `DOCUMENTACION.md` | unit **75 pass / 0 fail** · integ 262→**268 pass / 0 fail** · E2E **70/70** | Login deja `sh_at`/`sh_rt`/`sh_csrf` y ya no devuelve el token; JWT de acceso a 15m. Refresh rota, reutilización revoca la familia, logout borra. `GET /api/auth/csrf` añadido para recuperar el token tras recargar |
+| 2026-10-19 | **2.3a** `apiClient` con cookies y reintento | `frontend/src/services/apiClient.js`, `frontend/src/services/authService.js`, `frontend/src/pages/Login.jsx`, `frontend/src/pages/Register.jsx`, `frontend/src/components/layout/AppShell.jsx` | build ✅ · lint **7 errores + 1 warning** · Chrome real ✅ | `apiFetch` centraliza `credentials: "include"`, la cabecera CSRF y un **único** reintento 401→`/api/auth/refresh`→`/login`. El CSRF vive en memoria con respaldo en `sh_csrf`; las peticiones concurrentes comparten una sola promesa de refresh. Ya no se escribe el token en `localStorage` |
+| 2026-10-19 | **2.3b** Servicios sin `Authorization: Bearer` | 10 servicios de `frontend/src/services/` y 17 componentes/páginas consumidores | build ✅ · lint **7 errores + 1 warning** · Chrome real ✅ | Todos los servicios usan `apiFetch`/`apiRequest`; se elimina `localStorage.getItem("token")` de los consumidores. La sesión administrativa conserva su token propio en `x-admin-session` y `sessionStorage` |
+| 2026-10-19 | **2.3c** Rutas contra `/api/auth/profile` | `frontend/src/components/routing/ProtectedRoute.jsx`, `frontend/src/components/routing/GuestRoute.jsx` | Chrome real **12/12** · build ✅ · lint baseline | Login, recarga con sesión, borrado de `sh_at` → refresh automático y reintento, logout, `/dashboard` sin sesión → `/login`, `/register` accesible sin rebote. Sin excepciones de JavaScript |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

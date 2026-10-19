@@ -185,7 +185,7 @@ Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f`
 
 ### Usuarios
 
-`POST /api/auth/register` crea un usuario con contrasena hash mediante bcrypt. Exige nombre de 2 a 80 caracteres, correo valido y contrasena de al menos 10 caracteres con mayuscula, minuscula y digito. La politica **no** se aplica al login: una cuenta creada antes de la regla debe seguir entrando. `POST /api/auth/login` devuelve un JWT con una duracion de 24 horas. Las rutas protegidas aceptan el token en la cookie `sh_at` o en `Authorization: Bearer <token>`; si vienen los dos, manda la cookie.
+`POST /api/auth/register` crea un usuario con contrasena hash mediante bcrypt. Exige nombre de 2 a 80 caracteres, correo valido y contrasena de al menos 10 caracteres con mayuscula, minuscula y digito. La politica **no** se aplica al login: una cuenta creada antes de la regla debe seguir entrando. Las rutas protegidas aceptan el token en la cookie `sh_at` o en `Authorization: Bearer <token>`; si vienen los dos, manda la cookie.
 
 Los refresh tokens viven en `backend/src/services/refresh-token.service.js`. Emiten una familia por login, rotan en cada uso y guardan solo el HMAC del token. Si se presenta un token ya rotado, se revoca la familia entera: esa reutilizacion solo puede venir de una copia. Su pepper (`REFRESH_TOKEN_PEPPER`) se valida al arrancar y debe ser distinto de los demas secretos.
 
@@ -424,6 +424,10 @@ Los tipos implementados son `PING`, `LIST_PROCESSES`, `LIST_SERVICES`, `START_SE
 - Cualquier otra ruta muestra `NotFound`.
 
 El listado de servidores se carga al entrar y despues de eliminar. El dashboard usa polling de 20 segundos. El detalle actualiza agente y ultima metrica cada 15 segundos, sin recargar el historial en cada ciclo.
+
+La sesion no se guarda en `localStorage`. `frontend/src/services/apiClient.js` centraliza las peticiones: envia `credentials: "include"` para que viajen las cookies httpOnly, añade `X-CSRF-Token` en las peticiones de escritura y, ante un `401`, intenta **una sola vez** `POST /api/auth/refresh`; si tambien falla, redirige a `/login`. Las peticiones simultaneas comparten la misma promesa de refresh para no rotar el token dos veces. El token CSRF vive en memoria y, tras recargar, se recupera de la cookie legible `sh_csrf`.
+
+`ProtectedRoute` y `GuestRoute` ya no leen un token local: consultan `GET /api/auth/profile`. La ruta protegida permite el refresh automatico (un `sh_at` caducado con `sh_rt` valido no expulsa al usuario) y no pinta nada hasta resolver la consulta. La ruta de invitado usa una comprobacion silenciosa para que `/register` siga siendo accesible sin sesion.
 
 ## 12. Limitaciones conocidas
 
