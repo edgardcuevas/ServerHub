@@ -754,7 +754,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     prueba: cabecera sola, cookie sola, prioridad de cookie, sin credenciales y cabecera
     mal formada.
 
-- [ ] **2.2b · Rutas de refresh y logout**
+- [x] **2.2b · Rutas de refresh y logout**
   - **Archivo:** `backend/src/routes/auth.routes.js`,
     `backend/src/controllers/auth.controller.js`
   - **Qué:** añadir `POST /api/auth/refresh` y `POST /api/auth/logout`.
@@ -766,6 +766,18 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     refresh → rota sh_rt, emite sh_at nuevo, detecta reutilización
     logout  → DELETE de la fila + borra ambas cookies
     ```
+  - **Nota:** el login devuelve `{ success, user, csrfToken }` (el `csrfToken` es necesario
+    para clientes en otro origen, que no pueden leer la cookie CSRF). También deja `sh_csrf`.
+    El JWT de acceso pasa de 24h a **15m** (`signAccessToken`). `refresh` rota y emite las
+    tres cookies; un token inválido/reutilizado responde **401** y borra cookies, pero un
+    fallo de BD responde **500 sin borrarlas** (la sesión puede reintentar). `logout` es
+    idempotente: sin cookie también responde 200. Se añade `GET /api/auth/csrf`, no previsto
+    en el plan: tras recargar la página se pierde el token en memoria y hace falta recuperarlo
+    sin cerrar sesión.
+  - **Validación:** 6 tests de integración (`auth-refresh-logout-route.test.js`) y **9
+    comprobaciones nuevas en la E2E** (sección [13]): perfil solo con cookie, refresh sin
+    CSRF → 403, rotación real de `sh_rt`, reutilización → 401, familia revocada, endpoint
+    CSRF, logout con borrado de cookies y refresh inutilizable después.
 
 - [ ] **2.2c · Endurecer el hash de contraseña**
   - **Archivo:** `backend/src/services/auth.service.js:27`
@@ -967,6 +979,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **2.1d** Middleware CSRF | `backend/src/middlewares/csrf.middleware.js` (nuevo), `backend/src/utils/cookie.util.js` (nuevo), `backend/src/app.js`, `backend/src/config/env.js`, `backend/package.json`, `backend/tests/unit/middlewares/csrf.middleware.test.js` (nuevo), `backend/tests/integration/csrf-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 62→**70 pass / 0 fail** · integ 248→**253 pass / 0 fail** · E2E **58/58** · E2E agente **10/10** · `lint:comments` OK | `cookie-parser` añadido. Double-submit solo cuando hay cookie de sesión, comparación en tiempo constante, 403 fijo. `COOKIE_SAMESITE`/`COOKIE_SECURE` con `none` forzando `Secure` |
 | 2026-10-19 | **2.1e** Validador de registro | `backend/src/validators/auth.validator.js` (nuevo), `backend/src/routes/auth.routes.js`, `backend/tests/unit/validators/auth.validator.test.js` (nuevo), `backend/tests/integration/auth-validator-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 70→**75 pass / 0 fail** · integ 253→**257 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | Joi en `/register` (no en login): nombre 2–80, correo válido y contraseña 10–72 con mayúscula, minúscula y dígito. Verificado que un usuario con contraseña corta anterior a la política sigue entrando |
 | 2026-10-19 | **2.2a** Auth por cookie con fallback | `backend/src/middlewares/auth.middleware.js`, `backend/tests/integration/auth-cookie.middleware.test.js` (nuevo), `DOCUMENTACION.md` | integ 257→**262 pass / 0 fail** · E2E **58/58** · unit **75** | `sh_at` con prioridad sobre `Authorization: Bearer`; la cabecera sigue aceptándose. Verificado con JWT firmado en la prueba: cookie sola, cabecera sola y cookie inválida que gana a una cabecera válida |
+| 2026-10-19 | **2.2b** Refresh y logout | `backend/src/controllers/auth.controller.js`, `backend/src/routes/auth.routes.js`, `backend/src/services/auth.service.js`, `backend/src/utils/cookie.util.js`, `backend/tests/integration/auth-refresh-logout-route.test.js` (nuevo), `backend/tests/integration/auth-validator-route.test.js`, `backend/scripts/e2e-validacion.js`, `DOCUMENTACION.md` | unit **75 pass / 0 fail** · integ 262→**268 pass / 0 fail** · E2E **70/70** | Login deja `sh_at`/`sh_rt`/`sh_csrf` y ya no devuelve el token; JWT de acceso a 15m. Refresh rota, reutilización revoca la familia, logout borra. `GET /api/auth/csrf` añadido para recuperar el token tras recargar |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

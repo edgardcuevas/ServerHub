@@ -29,7 +29,13 @@ let pruebas = 0;
 async function call(
     metodo,
     ruta,
-    { token, adminToken, cuerpo } = {}
+    {
+        token,
+        adminToken,
+        cuerpo,
+        cookies,
+        csrfToken
+    } = {}
 ) {
 
     const cabeceras = {
@@ -42,6 +48,26 @@ async function call(
 
     if (adminToken) {
         cabeceras["X-Admin-Session"] = adminToken;
+    }
+
+    if (cookies) {
+
+        cabeceras.Cookie =
+            Object.entries(cookies)
+                .filter(
+                    ([, valor]) => valor
+                )
+                .map(
+                    ([nombre, valor]) =>
+                        `${nombre}=${valor}`
+                )
+                .join("; ");
+
+    }
+
+    if (csrfToken) {
+        cabeceras["X-CSRF-Token"] =
+            csrfToken;
     }
 
     const r = await fetch(`${BASE}${ruta}`, {
@@ -62,7 +88,32 @@ async function call(
         datos = { _crudo: texto.slice(0, 200) };
     }
 
-    return { status: r.status, body: datos };
+    const cookiesRespuesta = {};
+
+    for (
+        const linea of
+        r.headers.getSetCookie()
+    ) {
+
+        const [par] =
+            linea.split(";");
+
+        const corte =
+            par.indexOf("=");
+
+        if (corte > 0) {
+            cookiesRespuesta[
+                par.slice(0, corte)
+            ] = par.slice(corte + 1);
+        }
+
+    }
+
+    return {
+        status: r.status,
+        body: datos,
+        cookies: cookiesRespuesta
+    };
 }
 
 /**
@@ -227,11 +278,30 @@ function comprobar(
         `${login.status} ${JSON.stringify(login.body)}`
     );
 
-    const token = login.body.token;
+    const token = login.cookies?.sh_at;
+    const csrfToken = login.body.csrfToken;
 
     comprobar(
-        "login devuelve token",
+        "login deja el access token en una cookie",
         typeof token === "string" && token.length > 20
+    );
+
+    comprobar(
+        "login no devuelve el token en el cuerpo",
+        login.body.token === undefined
+    );
+
+    comprobar(
+        "login devuelve el token CSRF",
+        typeof csrfToken === "string" &&
+        csrfToken.length === 64
+    );
+
+    comprobar(
+        "login deja las cookies de refresh y CSRF",
+        typeof login.cookies?.sh_rt === "string" &&
+        login.cookies.sh_rt.length === 64 &&
+        login.cookies.sh_csrf === csrfToken
     );
 
     console.log("\n[2] Sesion administrativa");
@@ -545,7 +615,7 @@ function comprobar(
         }
     );
 
-    const tokenOtro = loginOtro.body.token;
+    const tokenOtro = loginOtro.cookies?.sh_at;
 
     const intruso = await call(
         "GET", `/api/server/${serverId}`,
@@ -889,6 +959,138 @@ function comprobar(
             alertas.body.alerts
                 ?.slice(0, 3)
         )
+    );
+
+    console.log("\n[13] Cookies, CSRF, refresh y logout");
+
+    const perfilCookie = await call(
+        "GET", "/api/auth/profile",
+        {
+            cookies: login.cookies
+        }
+    );
+
+    comprobar(
+        "el perfil funciona solo con la cookie httpOnly",
+        perfilCookie.status === 200 &&
+        perfilCookie.body.user?.id ===
+            registro.body.user.id,
+        `${perfilCookie.status}`
+    );
+
+    const refreshSinCsrf = await call(
+        "POST", "/api/auth/refresh",
+        {
+            cookies: login.cookies
+        }
+    );
+
+    comprobar(
+        "refresh con cookie y sin CSRF da 403",
+        refreshSinCsrf.status === 403,
+        `${refreshSinCsrf.status}`
+    );
+
+    const refresh = await call(
+        "POST", "/api/auth/refresh",
+        {
+            cookies: login.cookies,
+            csrfToken
+        }
+    );
+
+    comprobar(
+        "refresh 200 y no devuelve token en el cuerpo",
+        refresh.status === 200 &&
+        refresh.body.token === undefined &&
+        refresh.body.user?.id ===
+            registro.body.user.id,
+        `${refresh.status} ${JSON.stringify(refresh.body)}`
+    );
+
+    comprobar(
+        "refresh rota sh_rt y emite nuevo sh_at",
+        typeof refresh.cookies?.sh_rt ===
+            "string" &&
+        refresh.cookies.sh_rt !==
+            login.cookies.sh_rt &&
+        typeof refresh.cookies?.sh_at ===
+            "string"
+    );
+
+    const reuso = await call(
+        "POST", "/api/auth/refresh",
+        {
+            cookies: login.cookies,
+            csrfToken
+        }
+    );
+
+    comprobar(
+        "reutilizar el refresh anterior da 401",
+        reuso.status === 401,
+        `${reuso.status}`
+    );
+
+    const trasReuso = await call(
+        "POST", "/api/auth/refresh",
+        {
+            cookies: refresh.cookies,
+            csrfToken:
+                refresh.body.csrfToken
+        }
+    );
+
+    comprobar(
+        "la reutilizacion revoca toda la familia",
+        trasReuso.status === 401,
+        `${trasReuso.status}`
+    );
+
+    const csrf = await call(
+        "GET", "/api/auth/csrf"
+    );
+
+    comprobar(
+        "GET /api/auth/csrf emite token y cookie",
+        csrf.status === 200 &&
+        csrf.body.csrfToken?.length === 64 &&
+        csrf.cookies?.sh_csrf ===
+            csrf.body.csrfToken,
+        `${csrf.status}`
+    );
+
+    const logout = await call(
+        "POST", "/api/auth/logout",
+        {
+            cookies: refresh.cookies,
+            csrfToken:
+                refresh.body.csrfToken
+        }
+    );
+
+    comprobar(
+        "logout 200 y borra las cookies de sesion",
+        logout.status === 200 &&
+        logout.cookies?.sh_at === "" &&
+        logout.cookies?.sh_rt === "" &&
+        logout.cookies?.sh_csrf === "",
+        JSON.stringify(logout.cookies)
+    );
+
+    const refreshTrasLogout = await call(
+        "POST", "/api/auth/refresh",
+        {
+            cookies: refresh.cookies,
+            csrfToken:
+                refresh.body.csrfToken
+        }
+    );
+
+    comprobar(
+        "el refresh token ya no sirve tras logout",
+        refreshTrasLogout.status === 401,
+        `${refreshTrasLogout.status}`
     );
 
     console.log(

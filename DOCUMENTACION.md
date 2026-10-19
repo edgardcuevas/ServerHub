@@ -189,6 +189,8 @@ Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f`
 
 Los refresh tokens viven en `backend/src/services/refresh-token.service.js`. Emiten una familia por login, rotan en cada uso y guardan solo el HMAC del token. Si se presenta un token ya rotado, se revoca la familia entera: esa reutilizacion solo puede venir de una copia. Su pepper (`REFRESH_TOKEN_PEPPER`) se valida al arrancar y debe ser distinto de los demas secretos.
 
+El login responde `{ success, user, csrfToken }` y deja la sesion en cookies: `sh_at` (15 minutos), `sh_rt` (30 dias) y `sh_csrf`. `POST /api/auth/refresh` rota `sh_rt` y emite un `sh_at` nuevo; `POST /api/auth/logout` borra el token y las tres cookies. `GET /api/auth/csrf` entrega un token nuevo para cuando la pagina se recarga y se pierde el que estaba en memoria.
+
 ### Limites de frecuencia en el login y el registro
 
 Ambas rutas estan limitadas **por direccion IP**, para evitar la fuerza bruta y el
@@ -345,7 +347,10 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 `/api/health` ejecuta `SELECT 1` y responde 503 si la base no responde; incluye el estado del pool (`total`, `idle`, `waiting`).
 | POST | `/api/auth/register` | Publico |
 | POST | `/api/auth/login` | Publico |
-| GET | `/api/auth/profile` | JWT |
+| POST | `/api/auth/refresh` | Cookie `sh_rt` + CSRF |
+| POST | `/api/auth/logout` | Cookie `sh_rt` + CSRF |
+| GET | `/api/auth/csrf` | Publico |
+| GET | `/api/auth/profile` | Cookie `sh_at` o JWT |
 
 ### Servidores y dashboard
 

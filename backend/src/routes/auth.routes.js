@@ -16,6 +16,9 @@ const {
 const {
     register,
     login,
+    refresh,
+    logout,
+    csrf,
     profile
 } = require("../controllers/auth.controller");
 
@@ -57,6 +60,12 @@ router.post(
     loginRateLimit,
     login
 );
+
+router.post("/refresh", refresh);
+
+router.post("/logout", logout);
+
+router.get("/csrf", csrf);
 
 router.get("/profile", authenticate, profile);
 

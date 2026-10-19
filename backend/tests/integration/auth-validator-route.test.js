@@ -230,9 +230,23 @@ test(
             true
         );
 
-        assert.ok(
-            respuesta.body.token
+        assert.equal(
+            respuesta.body.token,
+            undefined
         );
+
+        assert.equal(
+            respuesta.body.user.id,
+            user.id
+        );
+
+        const cookies =
+            respuesta.headers["set-cookie"]
+                .join(";");
+
+        assert.match(cookies, /sh_at=/);
+        assert.match(cookies, /sh_rt=/);
+        assert.match(cookies, /sh_csrf=/);
 
     }
 );

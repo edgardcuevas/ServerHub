@@ -54,7 +54,6 @@ async function register(data) {
 }
 
 async function login(data) {
-
     const { email, password } = data;
 
     if (!email || !password) {
@@ -97,16 +96,8 @@ async function login(data) {
         throw new Error("Credenciales inválidas");
     }
 
-    const token = jwt.sign(
-        {
-            id: user.id,
-            email: user.email
-        },
-        JWT_SECRET,
-        {
-            expiresIn: "24h"
-        }
-    );
+    const token =
+        signAccessToken(user);
 
     return {
         token,
@@ -119,7 +110,44 @@ async function login(data) {
 
 }
 
+/**
+ * La cookie de acceso dura 15 minutos: el refresh token
+ * renueva la sesion sin volver a pedir la contrasena.
+ */
+function signAccessToken(user) {
+
+    return jwt.sign(
+        {
+            id: user.id,
+            email: user.email
+        },
+        JWT_SECRET,
+        {
+            expiresIn: "15m"
+        }
+    );
+
+}
+
+async function getUserById(userId) {
+
+    const result =
+        await pool.query(
+            `
+            SELECT id, name, email
+            FROM users
+            WHERE id = $1
+            `,
+            [userId]
+        );
+
+    return result.rows[0] || null;
+
+}
+
 module.exports = {
     register,
-    login
+    login,
+    signAccessToken,
+    getUserById
 };

@@ -77,6 +77,40 @@ function opcionesBorrarCookie() {
 
 }
 
+function setAccessCookie(res, token) {
+
+    res.cookie(
+        ACCESS_COOKIE_NAME,
+        token,
+        opcionesAccessToken()
+    );
+
+}
+
+function setRefreshCookie(res, token) {
+
+    res.cookie(
+        REFRESH_COOKIE_NAME,
+        token,
+        opcionesRefreshToken()
+    );
+
+}
+
+function clearAuthCookies(res) {
+
+    res.clearCookie(
+        ACCESS_COOKIE_NAME,
+        opcionesBorrarCookie()
+    );
+
+    res.clearCookie(
+        REFRESH_COOKIE_NAME,
+        opcionesBorrarCookie()
+    );
+
+}
+
 module.exports = {
     ACCESS_COOKIE_NAME,
     REFRESH_COOKIE_NAME,
@@ -87,5 +121,8 @@ module.exports = {
     opcionesAccessToken,
     opcionesRefreshToken,
     opcionesCsrfToken,
-    opcionesBorrarCookie
+    opcionesBorrarCookie,
+    setAccessCookie,
+    setRefreshCookie,
+    clearAuthCookies
 };
