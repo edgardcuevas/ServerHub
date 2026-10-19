@@ -801,9 +801,9 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     reintento; `apiRequest` devuelve la `Response` cruda para descargas/subidas. El token CSRF
     vive en memoria (`setCsrfToken`) con respaldo en la cookie legible `sh_csrf` para
     sobrevivir a recargas. Varias peticiones simultáneas comparten **una sola** promesa de
-    refresh (rotar dos veces se detectaría como reutilización). `handleResponse` se conserva
-    como adaptador temporal. Las rutas de login/registro/refresh quedan exentas del reintento
-    para no perder el mensaje de error.
+    refresh (rotar dos veces se detectaría como reutilización). Las rutas de login/registro/refresh
+    quedan exentas del reintento para no perder el mensaje de error. `handleResponse` se eliminó:
+    todos los servicios usan ya `apiFetch`/`apiRequest`.
 
 - [x] **2.3b · Quitar `Authorization: Bearer` de los servicios**
   - **Archivos:** los ~10 ficheros de `frontend/src/services/` que añaden el header

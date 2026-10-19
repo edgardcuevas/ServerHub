@@ -199,21 +199,3 @@ function redirigirAlLogin() {
   window.location.href = "/login";
 
 }
-
-/**
- * Compatibilidad con los servicios que aun construyen su
- * propio `fetch` (se migran en 2.3b). Ya no toca localStorage.
- */
-export async function handleResponse(respuesta) {
-
-  if (respuesta.status === 401) {
-
-    redirigirAlLogin();
-
-    return null;
-
-  }
-
-  return await respuesta.json();
-
-}
