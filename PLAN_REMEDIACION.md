@@ -488,39 +488,54 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 
 #### 1.0 · Preflight (OBLIGATORIO, bloqueante)
 
-- [ ] **1.0 · Script de introspección de la BD**
-  - **Archivo:** nuevo `backend/scripts/db-preflight.sql` — **solo lectura**, sin DDL
-  - **Qué:** reportar tablas existentes, índices actuales con sus columnas, número de filas
-    de `server_metrics`, y `EXPLAIN` de las 5 consultas críticas (dashboard, métricas,
-    alertas, verificación offline, alertas del usuario).
-  - **Por qué:** para no crear índices duplicados ni inútiles sobre la BD real.
-  - **Verificar:** el script corre contra la BD de desarrollo sin error y su salida permite
-    decidir qué índices hacen falta.
+- [x] **1.0 · Script de introspección de la BD**
+  - **Archivos:** nuevo `backend/scripts/db-preflight.js` (JS, no SQL suelto: un `.sql` no lo
+    ejecuta el pool de `pg`) y script `npm run db:preflight`. **Solo lectura**, sin DDL.
+  - **Qué:** reporta tablas existentes, índices con sus columnas, filas por tabla, y el plan
+    (`EXPLAIN`) de las 8 consultas más caras.
+  - **Hallazgos que cambiaron el plan** (no se habrían visto leyendo el código):
+    1. Las 10 tablas existen. La base está completa.
+    2. **`server_metrics` solo tenía su clave primaria.** La consultan el dashboard, el
+       historial de servidor y la última métrica: 3 recorridos secuenciales.
+    3. **`alerts` solo tenía su clave primaria**, y se consulta **3 veces por cada muestra
+       de métricas** (cpu, ram, disco).
+    4. **`idx_file_transfers_server_id` ya existía.** El índice que el plan original tenía
+       grabado como candidato era redundante. Por eso el preflight es bloqueante.
+    5. `agents` y `registration_keys` ya tienen sus índices únicos.
 
 #### 1.1 · Índices
 
-- [ ] **1.1 · Crear los índices faltantes**
-  - **Archivo:** nuevo `backend/migrations/xxx_indexes.sql`
-  - **Qué:** según el resultado del preflight. Candidatos (todos `IF NOT EXISTS`):
+- [x] **1.1 · Crear los índices faltantes**
+  - **Archivo:** nuevo `backend/migrations/20261018_performance_indexes.sql`, más
+    `backend/scripts/verificar-indices.js` y el script `npm run db:verificar-indices`.
+  - **Creados** (todos `IF NOT EXISTS`):
     ```sql
-    -- El más crítico: el dashboard hace AVG sobre esta tabla
-    CREATE INDEX IF NOT EXISTS idx_server_metrics_agent_created
-        ON server_metrics (agent_id, created_at DESC);
-
-    CREATE INDEX IF NOT EXISTS idx_alerts_server_type_resolved
-        ON alerts (server_id, type, is_resolved);
-
-    CREATE INDEX IF NOT EXISTS idx_audit_logs_created
-        ON audit_logs (created_at DESC);
-
-    CREATE INDEX IF NOT EXISTS idx_file_transfers_server
-        ON file_transfers (server_id);
+    idx_server_metrics_agent_created  (agent_id, created_at DESC)
+    idx_alerts_server_type_resolved   (server_id, type, is_resolved)
+    idx_audit_logs_created_at         (created_at DESC)
+    idx_servers_user_id               (user_id)
     ```
-  - **Ojo:** `agents.agent_token` y `admin_sessions.token_hash` probablemente **ya** tienen
-    índice único (el código compara nombres de constraint como `agents_agent_token_key`).
-    **No recrearlos.** El preflight lo confirma.
-  - **Verificar:** los índices existen (`\d tabla`), los `EXPLAIN` improves, y el tiempo del
-    dashboard baja. Reversible con `DROP INDEX`.
+  - **NO creado:** `idx_file_transfers_server_id`, porque **ya existía** (ver 1.0). El plan
+    original lo tenía como candidato y habría sido redundante.
+  - **Cómo se verificó que sirven de algo.** Un índice que existe no significa que se use:
+    con tablas de 9 filas PostgreSQL elige el recorrido secuencial porque le sale más barato,
+    y el índice no aparece en el plan. `verificar-indices.js` inserta **120.000 métricas,
+    20.000 alertas, 400 servidores y 4.800 comandos** dentro de una transacción que después
+    deshace con `ROLLBACK`, y comprueba el `EXPLAIN` de cada consulta. La base de pruebas
+    queda igual.
+  - **Volumen realista, no artificial.** La primera versión ponía los 2.000 comandos en un
+    solo agente y los 400 servidores de un solo usuario. Con esos datos el recorrido
+    secuencial acierta siempre y el test daba un falso "el índice no hace falta" sobre una
+    situación que no existe. Ahora los comandos se reparten entre todos los agentes y los
+    servidores entre 50 usuarios.
+  - **Resultado:** las 6 consultas usan su índice. Las que lo hacen con `Index Scan` son las
+    de métricas y el polling; las de alertas y servidores usan `Bitmap Index Scan`, que es
+    lo adecuado al filtrar por varias columnas con poca selectividad.
+  - **Un resultado que corrige mi expectativa:** la consulta de ownership
+    (`WHERE id = ? AND user_id = ?`) **no** usa `idx_servers_user_id`, sino `servers_pkey`.
+    Es lo correcto: la clave primaria identifica una fila exacta y es más selectiva que
+    `user_id`. Mi expectativa estaba mal, no el índice.
+  - **Reversible:** `DROP INDEX` de los cuatro.
 
 #### 1.2 · Correcciones de consultas
 
@@ -834,6 +849,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-18 | **0.8** Id no numérico filtraba PostgreSQL | `backend/src/middlewares/validate-params.middleware.js` (nuevo), `routes/server.routes.js`, `routes/admin-session.routes.js`, `routes/transfer.routes.js`, `routes/command.routes.js`, `backend/tests/integration/validate-params.test.js` (nuevo), test de `removed-endpoints`, `DOCUMENTACION.md` | unit **52** · integ 199→**206** · agente **6** | 7 tests que recorren **34 rutas × 12 ids inválidos**. Regresión validada desactivando el middleware. 0 fugas |
 | 2026-10-18 | **0.10** Validación E2E | `backend/scripts/e2e-validacion.js` (nuevo), `backend/package.json`, 2 tests de regresión en `validate-params.test.js`, `PLAN_REMEDIACION.md` | E2E **43/43** · unit **52** · integ 206→**208** · agente **6** | **Encontró un bug crítico de la 0.8**: matcher de rutas que hacía imposible abrir sesión administrativa. Regresión validada reintroduciendo el fallo |
 | 2026-10-18 | **0.11** Validación E2E del agente real | `serverhub-agent/scripts/e2e-agente.js` (nuevo), `serverhub-agent/package.json`, `backend/scripts/e2e-validacion.js`, `PLAN_REMEDIACION.md` | E2E agente **10/10** · E2E backend **50/50** · unit **52** · integ **208** | Ejecuta el agente real contra el backend real. Cerró los huecos de validación de 0.3 y 0.4 |
+| 2026-10-18 | **1.0 + 1.1** Preflight e índices | `backend/scripts/db-preflight.js` (nuevo), `backend/scripts/verificar-indices.js` (nuevo), `backend/migrations/20261018_performance_indexes.sql` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | unit **52** · integ **208** · E2E **50/50** · E2E agente **10/10** | 4 índices verificados con `EXPLAIN` sobre 120k filas (ROLLBACK). El preflight evitó un índice redundante |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

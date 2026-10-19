@@ -11,7 +11,9 @@
     "test:integration": "node --test \"tests/integration/**/*.test.js\"",
     "test:coverage": "node --test --experimental-test-coverage",
     "lint:comments": "node scripts/check-comments.js",
-    "test:e2e": "node scripts/e2e-validacion.js"
+    "test:e2e": "node scripts/e2e-validacion.js",
+    "db:preflight": "node scripts/db-preflight.js",
+    "db:verificar-indices": "node scripts/verificar-indices.js"
   },
   "keywords": [],
   "author": "",
