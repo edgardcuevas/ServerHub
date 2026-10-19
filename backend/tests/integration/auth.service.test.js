@@ -656,3 +656,56 @@ test(
 
     }
 );
+
+test(
+    "el registro guarda la contrasena con el coste real",
+    async () => {
+
+        const email =
+            unusedEmail();
+
+        const creado =
+            await register({
+                name:
+                    "usuario con coste",
+                email,
+                password:
+                    KNOWN_PASSWORD
+            });
+
+        trackUser(creado.id);
+
+        const pool =
+            getTestPool();
+
+        const fila =
+            await pool.query(
+                `
+                SELECT password_hash
+                FROM users
+                WHERE id = $1
+                `,
+                [creado.id]
+            );
+
+        const hash =
+            fila.rows[0].password_hash;
+
+        assert.equal(
+            bcrypt.getRounds(hash),
+            TEST_HASH_ROUNDS,
+            "una contrasena nueva debe " +
+            "costar lo mismo que el hash " +
+            "igualador"
+        );
+
+        assert.equal(
+            await bcrypt.compare(
+                KNOWN_PASSWORD,
+                hash
+            ),
+            true
+        );
+
+    }
+);

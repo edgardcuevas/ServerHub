@@ -185,7 +185,7 @@ Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f`
 
 ### Usuarios
 
-`POST /api/auth/register` crea un usuario con contrasena hash mediante bcrypt. Exige nombre de 2 a 80 caracteres, correo valido y contrasena de al menos 10 caracteres con mayuscula, minuscula y digito. La politica **no** se aplica al login: una cuenta creada antes de la regla debe seguir entrando. Las rutas protegidas aceptan el token en la cookie `sh_at` o en `Authorization: Bearer <token>`; si vienen los dos, manda la cookie.
+`POST /api/auth/register` crea un usuario con contrasena hash mediante bcrypt (coste 12, el mismo que usa el modulo de sesiones administrativas). Exige nombre de 2 a 80 caracteres, correo valido y contrasena de al menos 10 caracteres con mayuscula, minuscula y digito. La politica **no** se aplica al login: una cuenta creada antes de la regla debe seguir entrando. Las rutas protegidas aceptan el token en la cookie `sh_at` o en `Authorization: Bearer <token>`; si vienen los dos, manda la cookie.
 
 Los refresh tokens viven en `backend/src/services/refresh-token.service.js`. Emiten una familia por login, rotan en cada uso y guardan solo el HMAC del token. Si se presenta un token ya rotado, se revoca la familia entera: esa reutilizacion solo puede venir de una copia. Su pepper (`REFRESH_TOKEN_PEPPER`) se valida al arrancar y debe ser distinto de los demas secretos.
 

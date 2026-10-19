@@ -7,6 +7,14 @@ const {
 } = require("../config/env");
 
 /**
+ * Mismo coste que el hash igualador de arriba y que la
+ * sesion administrativa. Subir el coste no invalida hashes
+ * antiguos: bcrypt los verifica igual.
+ */
+const BCRYPT_ROUNDS =
+    12;
+
+/**
  * Hash bcrypt de un valor que nadie posee. No es un secreto:
  * solo sirve para que login gaste el mismo tiempo cuando el
  * correo no existe. Ver el comentario en login().
@@ -37,7 +45,10 @@ async function register(data) {
         throw new Error("El correo ya está registrado");
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(
+        password,
+        BCRYPT_ROUNDS
+    );
 
     const result = await pool.query(
         `

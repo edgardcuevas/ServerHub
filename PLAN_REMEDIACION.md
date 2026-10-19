@@ -252,14 +252,14 @@ Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
 | Nivel | Antes | Ahora |
 |---|---|---|
 | Backend unit | 44 | **75** |
-| Backend integ. | 163 | **268** |
+| Backend integ. | 163 | **269** |
 | Agente | *no existía* | **10** |
 | **E2E backend** | *no existía* | **70 comprobaciones** |
 | **E2E agente** | *no existía* | **10 comprobaciones** |
 | Frontend build | ✅ | ✅ |
 | Frontend lint | 7 errores | 7 errores (baseline intacto) |
 
-**353 tests + 80 comprobaciones E2E.** El flujo de cookies del frontend se validó además en un
+**354 tests + 80 comprobaciones E2E.** El flujo de cookies del frontend se validó además en un
 Chrome real: login, recarga, expiración de `sh_at` con refresh automático, logout y bloqueo de
 `/dashboard` sin sesión.
 
@@ -781,12 +781,17 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     CSRF → 403, rotación real de `sh_rt`, reutilización → 401, familia revocada, endpoint
     CSRF, logout con borrado de cookies y refresh inutilizable después.
 
-- [ ] **2.2c · Endurecer el hash de contraseña**
+- [x] **2.2c · Endurecer el hash de contraseña**
   - **Archivo:** `backend/src/services/auth.service.js:27`
   - **Qué:** `bcrypt.hash(password, 10)` → `12`. El coste 12 ya se usa para las contraseñas
     administrativas (`server.service.js:30-33`); unificar.
   - **Ojo:** subir el coste **no invalida** hashes existentes — bcrypt verifica y rehashea
     en el siguiente login exitoso si se implementa el rehash.
+  - **Nota:** el coste queda en la constante `BCRYPT_ROUNDS`, junto al hash igualador, que ya
+    era de coste 12. Así los dos caminos de login (usuario real y correo inexistente) gastan
+    lo mismo. Los hashes antiguos de coste 10 siguen verificando: no se implementó el rehash
+    automático para no escribir en cada login. Verificado en la integración que un registro
+    nuevo produce un hash de 12 rondas y que `compare` lo acepta.
 
 #### 2.3 · Frontend
 
@@ -997,6 +1002,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **2.1e** Validador de registro | `backend/src/validators/auth.validator.js` (nuevo), `backend/src/routes/auth.routes.js`, `backend/tests/unit/validators/auth.validator.test.js` (nuevo), `backend/tests/integration/auth-validator-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 70→**75 pass / 0 fail** · integ 253→**257 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | Joi en `/register` (no en login): nombre 2–80, correo válido y contraseña 10–72 con mayúscula, minúscula y dígito. Verificado que un usuario con contraseña corta anterior a la política sigue entrando |
 | 2026-10-19 | **2.2a** Auth por cookie con fallback | `backend/src/middlewares/auth.middleware.js`, `backend/tests/integration/auth-cookie.middleware.test.js` (nuevo), `DOCUMENTACION.md` | integ 257→**262 pass / 0 fail** · E2E **58/58** · unit **75** | `sh_at` con prioridad sobre `Authorization: Bearer`; la cabecera sigue aceptándose. Verificado con JWT firmado en la prueba: cookie sola, cabecera sola y cookie inválida que gana a una cabecera válida |
 | 2026-10-19 | **2.2b** Refresh y logout | `backend/src/controllers/auth.controller.js`, `backend/src/routes/auth.routes.js`, `backend/src/services/auth.service.js`, `backend/src/utils/cookie.util.js`, `backend/tests/integration/auth-refresh-logout-route.test.js` (nuevo), `backend/tests/integration/auth-validator-route.test.js`, `backend/scripts/e2e-validacion.js`, `DOCUMENTACION.md` | unit **75 pass / 0 fail** · integ 262→**268 pass / 0 fail** · E2E **70/70** | Login deja `sh_at`/`sh_rt`/`sh_csrf` y ya no devuelve el token; JWT de acceso a 15m. Refresh rota, reutilización revoca la familia, logout borra. `GET /api/auth/csrf` añadido para recuperar el token tras recargar |
+| 2026-10-19 | **2.2c** Coste bcrypt 12 | `backend/src/services/auth.service.js`, `backend/tests/integration/auth.service.test.js`, `DOCUMENTACION.md` | unit **75 pass / 0 fail** · integ 268→**269 pass / 0 fail** · E2E **70/70** | El coste queda en `BCRYPT_ROUNDS = 12`, unificado con el hash igualador y con las contraseñas administrativas. Los hashes antiguos de coste 10 siguen verificando. Test: un registro nuevo produce 12 rondas y `bcrypt.compare` lo acepta |
 | 2026-10-19 | **2.3a** `apiClient` con cookies y reintento | `frontend/src/services/apiClient.js`, `frontend/src/services/authService.js`, `frontend/src/pages/Login.jsx`, `frontend/src/pages/Register.jsx`, `frontend/src/components/layout/AppShell.jsx` | build ✅ · lint **7 errores + 1 warning** · Chrome real ✅ | `apiFetch` centraliza `credentials: "include"`, la cabecera CSRF y un **único** reintento 401→`/api/auth/refresh`→`/login`. El CSRF vive en memoria con respaldo en `sh_csrf`; las peticiones concurrentes comparten una sola promesa de refresh. Ya no se escribe el token en `localStorage` |
 | 2026-10-19 | **2.3b** Servicios sin `Authorization: Bearer` | 10 servicios de `frontend/src/services/` y 17 componentes/páginas consumidores | build ✅ · lint **7 errores + 1 warning** · Chrome real ✅ | Todos los servicios usan `apiFetch`/`apiRequest`; se elimina `localStorage.getItem("token")` de los consumidores. La sesión administrativa conserva su token propio en `x-admin-session` y `sessionStorage` |
 | 2026-10-19 | **2.3c** Rutas contra `/api/auth/profile` | `frontend/src/components/routing/ProtectedRoute.jsx`, `frontend/src/components/routing/GuestRoute.jsx` | Chrome real **12/12** · build ✅ · lint baseline | Login, recarga con sesión, borrado de `sh_at` → refresh automático y reintento, logout, `/dashboard` sin sesión → `/login`, `/register` accesible sin rebote. Sin excepciones de JavaScript |
