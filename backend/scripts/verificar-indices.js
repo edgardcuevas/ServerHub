@@ -29,13 +29,49 @@ const MIGRACIONES = [
     "20261018_performance_indexes.sql"
 ];
 
-const FILAS_METRICAS = 120000;
+const FILAS_METRICAS_POR_AGENTE = 3000;
 const FILAS_ALERTAS = 20000;
 const FILAS_USUARIOS = 50;
 const SERVIDORES_POR_USUARIO = 8;
 const FILAS_COMANDOS_POR_AGENTE = 12;
 
+/**
+ * Horas de historico que se reparten las metricas. La ventana
+ * del dashboard es de 1 hora, asi que con 2160 horas (90 dias,
+ * lo que retiene el sistema) solo un 0,05% de las muestras cae
+ * dentro de la ventana.
+ */
+const HORAS_HISTORIA = 2160;
+
 const CONSULTAS = [
+    {
+        nombre:
+            "dashboard: filtro temporal del usuario",
+        /**
+         * Se aceptan los dos indices de server_metrics porque
+         * PostgreSQL elige entre ellos segun cuantos agentes
+         * tenga el usuario, y los dos son correctos:
+         *
+         *   pocos agentes    created_at solo, una busqueda
+         *   muchos agentes   agent_id + created_at, acotada
+         *
+         * Lo que NO debe pasar es un recorrido secuencial de
+         * la tabla, que es lo que se comprueba de verdad.
+         */
+        indices: [
+            "idx_server_metrics_created_at",
+            "idx_server_metrics_agent_created"
+        ],
+        sql: `
+            SELECT AVG(cpu_usage)
+            FROM server_metrics sm
+            INNER JOIN agents a ON a.id = sm.agent_id
+            INNER JOIN servers s ON s.id = a.server_id
+            WHERE s.user_id = $USUARIO
+            AND sm.created_at >
+                CURRENT_TIMESTAMP - INTERVAL '1 hour'
+        `
+    },
     {
         nombre: "ultima metrica de un agente",
         indice: "idx_server_metrics_agent_created",
@@ -328,21 +364,39 @@ async function main() {
                 servidorObjetivo
             ) ?? usuario;
 
-        await client.query(
+        /**
+ * Las metricas se reparten a lo largo de HORAS_HISTORIA, no
+ * todas "ahora".
+ *
+ * Si todas estuvieran en el mismo instante, la ventana de una
+ * hora las incluiria a todas y la comparacion con la consulta
+ * sin ventana daria el mismo resultado: la correccion pareceria
+ * no hacer nada. Para que la ventana signifique algo, la
+ * mayoria debe ser vieja.
+ */
+await client.query(
             `
             INSERT INTO server_metrics
             (agent_id, cpu_usage, ram_usage,
              disk_usage, created_at)
-            SELECT $1,
+            SELECT a,
                    (g % 100)::numeric,
                    (g % 80)::numeric,
                    (g % 60)::numeric,
-                   NOW() - (g || ' seconds')::interval
-            FROM generate_series(1, $2) g
+                   NOW() - (
+                       (g * $2::numeric /
+                        $3::numeric) ||
+                       ' seconds'
+                   )::interval
+            FROM unnest($1::int[]) AS a
+            CROSS JOIN LATERAL
+                 generate_series(1, $4) g
             `,
             [
-                agenteObjetivo,
-                FILAS_METRICAS
+                idsAgente,
+                HORAS_HISTORIA,
+                3600,
+                FILAS_METRICAS_POR_AGENTE
             ]
         );
 
@@ -395,7 +449,7 @@ async function main() {
         console.log(
             `    ${idsServidor.length} servidores, ` +
             `${idsAgente.length} agentes, ` +
-            `${FILAS_METRICAS} metricas, ` +
+            `${idsAgente.length * FILAS_METRICAS_POR_AGENTE} metricas, ` +
             `${FILAS_ALERTAS} alertas, ` +
             `${idsAgente.length * FILAS_COMANDOS_POR_AGENTE} comandos`
         );
@@ -423,11 +477,19 @@ async function main() {
                     sustituciones[`$${clave}`]
             );
 
+            console.log(
+                `\n  ${consulta.nombre}`
+            );
+
             const plan =
                 await client.query(
                     `EXPLAIN ${sql}`
                 );
 
+            /**
+             * Texto del plan, que es lo que se busca para ver
+             * si aparece el indice.
+             */
             const texto = plan.rows
                 .map(r => r["QUERY PLAN"])
                 .join("\n");
@@ -445,16 +507,32 @@ async function main() {
                     : consulta.indice;
 
             console.log(
-                `\n  ${consulta.nombre}`
-            );
-
-            console.log(
                 `    ${usa ? "USA" : "NO USA"} ` +
                 etiqueta
             );
 
             if (!usa) {
                 fallos += 1;
+            }
+
+            /**
+             * El coste total es el primer numero de la ultima
+             * linea del plan. Se saca para poder comparar.
+             */
+            const ultima =
+                texto.trim().split(
+                    "\n"
+                ).pop();
+
+            const coste =
+                ultima.match(
+                    /cost=[\d.]+\.\.([\d.]+)/s
+                )?.[1];
+
+            if (coste) {
+                console.log(
+                    `    coste estimado: ${coste}`
+                );
             }
 
             for (

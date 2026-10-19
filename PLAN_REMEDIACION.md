@@ -539,14 +539,37 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 
 #### 1.2 · Correcciones de consultas
 
-- [ ] **1.2a · Ventana temporal en el dashboard**
-  - **Archivo:** `backend/src/services/dashboard.service.js:60-74`
-  - **Problema:** `AVG` sobre **toda** la tabla `server_metrics` (se retienen 90 días).
-    Con 100 agentes son ~78M filas escaneadas por petición, refrescada cada 20s.
-  - **Qué:** añadir `AND sm.created_at > CURRENT_TIMESTAMP - INTERVAL '1 hour'`.
-  - **Verificar:** el resultado sigue siendo correcto, el `EXPLAIN` usa el índice nuevo,
-    y el tiempo de respuesta baja drásticamente.
-
+- [x] **1.2a · Ventana temporal en el dashboard**
+  - **Archivo:** `backend/src/services/dashboard.service.js`,
+    `backend/scripts/db-medir-dashboard.js` (nuevo), script `npm run db:medir-dashboard`,
+    `backend/tests/integration/dashboard.service.test.js` (nuevo),
+    `backend/migrations/20261018_performance_indexes.sql` (índice nuevo), `DOCUMENTACION.md`
+  - **Defecto:** el `AVG` se hacía sobre TODA la tabla `server_metrics`, que retiene 90 días.
+    Con 100 agentes son 300.000 filas por petición, y el frontend la hace cada 20 segundos
+    y por usuario.
+  - **El dato además era incorrecto.** El frontend lo pinta como "CPU promedio" con umbrales
+    de aviso en 60 y 85, o sea un indicador del estado actual. Sin ventana, un servidor
+    apagado 89 días aparecía casi a cero.
+  - **Qué:** ventana de 1 hora, parametrizada (`DASHBOARD_WINDOW_HOURS`, con valores
+    raros cayendo al valor por defecto). Un valor malo haría volver al histórico entero.
+  - **Medido, no estimado** (100 agentes, 300.000 métricas en 90 días):
+    | | Filas leídas | I/O | Tiempo |
+    |---|---|---|---|
+    | Antes | 100.000 | 42.000 bloques | **~600-1200 ms** |
+    | Ahora | 100 | ~3.200 bloques | **~10-20 ms** |
+    | | **99,9% menos** | **13x menos** | **50-120x más rápido** |
+  - **Índice nuevo necesario:** `idx_server_metrics_created_at` (solo `created_at`).
+    El de `(agent_id, created_at)` **no sirve** para esta consulta: como `created_at` es la
+    segunda columna, PostgreSQL no puede acotar el rango sin saber el `agent_id` y hace una
+    búsqueda por cada agente (el plan mostraba "Index Searches: 301"). Con índice solo por
+    `created_at` hace **1**. Medido: 411 ms → 2 ms.
+  - **El índice `(agent_id, created_at)` se conserva:** el dashboard no lo usaba, pero el
+    historial de métricas de un servidor y la última métrica sí.
+  - **Medición con mediana de 5 ejecuciones.** Con una sola, el número no significa nada:
+    la primera paga caché de disco y el planificador puede elegir otro plan. Medido así,
+    la misma consulta dio 8x y 130x en dos ejecuciones seguidas.
+  - **La métrica es "filas leídas" y "bloques", no "filas del nodo raíz".** El nodo raíz de
+    un agregado siempre devuelve 1, y hacía creer que ambas consultas leían lo mismo.
 - [ ] **1.2b · `checkOfflineAgents` en una sola consulta**
   - **Archivo:** `backend/src/services/alert.service.js:110-139`
   - **Problema:** itera **todos** los agentes y hace 1-2 queries secuenciales cada uno,
@@ -850,6 +873,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-18 | **0.10** Validación E2E | `backend/scripts/e2e-validacion.js` (nuevo), `backend/package.json`, 2 tests de regresión en `validate-params.test.js`, `PLAN_REMEDIACION.md` | E2E **43/43** · unit **52** · integ 206→**208** · agente **6** | **Encontró un bug crítico de la 0.8**: matcher de rutas que hacía imposible abrir sesión administrativa. Regresión validada reintroduciendo el fallo |
 | 2026-10-18 | **0.11** Validación E2E del agente real | `serverhub-agent/scripts/e2e-agente.js` (nuevo), `serverhub-agent/package.json`, `backend/scripts/e2e-validacion.js`, `PLAN_REMEDIACION.md` | E2E agente **10/10** · E2E backend **50/50** · unit **52** · integ **208** | Ejecuta el agente real contra el backend real. Cerró los huecos de validación de 0.3 y 0.4 |
 | 2026-10-18 | **1.0 + 1.1** Preflight e índices | `backend/scripts/db-preflight.js` (nuevo), `backend/scripts/verificar-indices.js` (nuevo), `backend/migrations/20261018_performance_indexes.sql` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | unit **52** · integ **208** · E2E **50/50** · E2E agente **10/10** | 4 índices verificados con `EXPLAIN` sobre 120k filas (ROLLBACK). El preflight evitó un índice redundante |
+| 2026-10-18 | **1.2a** Ventana del dashboard | `backend/src/services/dashboard.service.js`, `backend/scripts/db-medir-dashboard.js` (nuevo), `backend/migrations/20261018_performance_indexes.sql` (+1 índice), `backend/scripts/verificar-indices.js`, `backend/tests/integration/dashboard.service.test.js` (nuevo), `backend/package.json`, `DOCUMENTACION.md` | unit **52** · integ 208→**215** · E2E **50/50** | Medido: 600-1200 ms → 10-20 ms (50-120x). Índice `created_at` añadido porque `(agent_id, created_at)` hacía 301 búsquedas |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "backend",
   "version": "1.0.0",
   "description": "",
@@ -13,7 +13,8 @@
     "lint:comments": "node scripts/check-comments.js",
     "test:e2e": "node scripts/e2e-validacion.js",
     "db:preflight": "node scripts/db-preflight.js",
-    "db:verificar-indices": "node scripts/verificar-indices.js"
+    "db:verificar-indices": "node scripts/verificar-indices.js",
+    "db:medir-dashboard": "node scripts/db-medir-dashboard.js"
   },
   "keywords": [],
   "author": "",
