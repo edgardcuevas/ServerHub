@@ -140,6 +140,8 @@ La clave se genera desde `POST /api/registration-keys` y se utiliza una sola vez
 | `JWT_SECRET` | Firma de JWT | Sin valor en codigo |
 | `ADMIN_SESSION_TOKEN_PEPPER` | Pepper HMAC de los tokens de sesion administrativa (64 hex, obligatorio, distinto de `JWT_SECRET`) | Sin valor en codigo |
 | `REFRESH_TOKEN_PEPPER` | Pepper HMAC de los refresh tokens (64 hex, obligatorio, distinto de `JWT_SECRET` y del anterior) | Sin valor en codigo |
+| `COOKIE_SAMESITE` | `SameSite` de las cookies de sesion: `lax`, `strict` o `none` | `lax` |
+| `COOKIE_SECURE` | Marca `Secure` en las cookies. `none` la fuerza | `true` en produccion |
 | `SSH_HOST` | Configuracion SSH disponible | Sin valor en codigo |
 | `SSH_PORT` | Configuracion SSH disponible | Sin valor en codigo |
 | `SSH_USER` | Configuracion SSH disponible | Sin valor en codigo |
@@ -280,6 +282,12 @@ Cuatro decisiones:
 El middleware se monta con `router.use()`, que se ejecuta **antes** de que Express
 decida qué ruta es, cuando `req.params` todavía está vacío. Por eso extrae el id de la
 URL en lugar de leer `req.params.id`.
+
+### Proteccion CSRF
+
+Las peticiones de escritura que traen cookie de sesion (`sh_at` o `sh_rt`) exigen doble envio: la cookie `sh_csrf` y la cabecera `X-CSRF-Token` deben coincidir. La comparacion es en tiempo constante. Una peticion autenticada solo con `Authorization: Bearer` no lo necesita, porque el navegador no la envia sola. Un desajuste responde `403` con `{"success":false,"message":"Solicitud no válida"}`.
+
+Los atributos de las cookies se configuran con `COOKIE_SAMESITE` y `COOKIE_SECURE`. `SameSite=None` exige `Secure`, y el backend lo fuerza para que una configuracion incorrecta no rompa el login en silencio.
 
 ### Cabeceras de seguridad
 

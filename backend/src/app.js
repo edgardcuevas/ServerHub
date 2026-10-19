@@ -1,6 +1,14 @@
 ﻿const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
+const cookieParser =
+    require("cookie-parser");
+
+const {
+    csrfProtection
+} = require(
+    "./middlewares/csrf.middleware"
+);
 
 const serverRoutes = require("./routes/server.routes");
 const authRoutes = require("./routes/auth.routes");
@@ -83,6 +91,10 @@ app.use(
         limit: "25mb"
     })
 );
+
+app.use(cookieParser());
+
+app.use(csrfProtection);
 
 
 app.use("/api/server", serverRoutes);

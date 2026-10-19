@@ -15,6 +15,39 @@ const ADMIN_SESSION_PEPPER =
 const REFRESH_TOKEN_PEPPER =
     process.env.REFRESH_TOKEN_PEPPER;
 
+/**
+ * SameSite=None exige Secure: si no, el navegador descarta la
+ * cookie. Se fuerza en ese caso para que un `none` mal
+ * configurado no deje el login roto sin avisar.
+ */
+const RAW_SAME_SITE =
+    String(
+        process.env.COOKIE_SAMESITE ||
+        "lax"
+    ).toLowerCase();
+
+const COOKIE_SAMESITE =
+    [
+        "lax",
+        "strict",
+        "none"
+    ].includes(RAW_SAME_SITE)
+        ? RAW_SAME_SITE
+        : "lax";
+
+const COOKIE_SECURE =
+    COOKIE_SAMESITE === "none"
+        ? true
+        : (
+            process.env.COOKIE_SECURE ===
+                undefined
+                ? process.env.NODE_ENV ===
+                    "production"
+                : process.env
+                    .COOKIE_SECURE ===
+                    "true"
+        );
+
 if (
     typeof ADMIN_SESSION_PEPPER !==
         "string" ||
@@ -108,6 +141,9 @@ module.exports = {
 
     REFRESH_TOKEN_PEPPER:
         REFRESH_TOKEN_PEPPER,
+
+    COOKIE_SAMESITE,
+    COOKIE_SECURE,
 
     SSH_HOST: process.env.SSH_HOST,
     SSH_PORT: process.env.SSH_PORT,

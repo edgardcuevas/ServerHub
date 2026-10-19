@@ -706,12 +706,21 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     incluida la comprobación del estado de las filas tras cada operación. El recorrido HTTP
     llega en 2.2b.
 
-- [ ] **2.1d · Middleware CSRF**
+- [x] **2.1d · Middleware CSRF**
   - **Archivo:** nuevo `backend/src/middlewares/csrf.middleware.js`
   - **Qué:** double-submit token. Activo por defecto.
   - **Contexto:** como `VITE_API_URL` apunta a otro origen, en producción serán dominios
     distintos → `SameSite=None` y CSRF obligatorio. Si acabarais en mismo dominio,
     `SameSite=Strict` bastaría. Soportar ambos vía env (`COOKIE_SAMESITE`, `COOKIE_SECURE`).
+  - **Nota:** montado globalmente en `app.js`, después de `cookie-parser` (dependencia nueva).
+    Exige `sh_csrf` + `X-CSRF-Token` solo en peticiones de escritura que traigan cookie de
+    sesión (`sh_at` o `sh_rt`); así los clientes que usan `Authorization` no se rompen. La
+    comparación es `timingSafeEqual` y un desajuste es **403** con mensaje fijo. Helpers
+    `setCsrfCookie`/`clearCsrfCookie` y constantes de cookies en `utils/cookie.util.js`, que
+    reutilizará 2.2b. `SameSite=None` fuerza `Secure`; un valor inválido cae en `lax`.
+  - **Validación:** 8 tests unitarios del middleware y 5 de integración contra la app montada
+    (403 real con cookie y sin token; con token sigue y falla por credenciales; métodos
+    seguros y peticiones sin cookies no se bloquean).
 
 - [ ] **2.1e · Validador de entrada de auth**
   - **Archivo:** nuevo `backend/src/validators/auth.validator.js`
@@ -938,6 +947,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **2.1a** Utilidad de tokens genérica | `backend/src/utils/token.util.js` (nuevo), `backend/src/utils/admin-session-token.util.js`, `DOCUMENTACION.md`, `.gitignore` | unit **62 pass / 0 fail** · integ **237 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | `createTokenUtil` extrae HMAC+pepper. El envoltorio de sesión administrativa conserva sus 2 exports y sus mensajes; los 15 tests del fichero original pasan sin cambios. El ciclo real de sesión administrativa se revalidó en la E2E |
 | 2026-10-19 | **2.1b** Tabla `refresh_tokens` | `backend/migrations/20261019_refresh_tokens.sql` (nuevo), `backend/tests/integration/refresh-tokens-migration.test.js` (nuevo), `DOCUMENTACION.md` | integ 237→**241 pass / 0 fail** | Migración aplicada **dos veces** en `serverhub_test` y `serverhub`. El test la ejecuta dos veces sobre un esquema temporal aislado y valida columnas, `UNIQUE (token_hash)`, FKs con CASCADE/SET NULL e índices |
 | 2026-10-19 | **2.1c** Servicio de refresh tokens | `backend/src/services/refresh-token.service.js` (nuevo), `backend/src/config/env.js`, `backend/tests/integration/refresh-token.service.test.js` (nuevo), `backend/tests/helpers/database.helper.js`, `backend/tests/unit/config/db-pool.test.js`, `DOCUMENTACION.md` | unit **62 pass / 0 fail** · integ 241→**248 pass / 0 fail** · E2E **58/58** | Emisión, rotación transaccional con `FOR UPDATE`, reutilización revoca la familia, caducidad, aislamiento entre usuarios y revocación idempotente. `REFRESH_TOKEN_PEPPER` validado al arrancar |
+| 2026-10-19 | **2.1d** Middleware CSRF | `backend/src/middlewares/csrf.middleware.js` (nuevo), `backend/src/utils/cookie.util.js` (nuevo), `backend/src/app.js`, `backend/src/config/env.js`, `backend/package.json`, `backend/tests/unit/middlewares/csrf.middleware.test.js` (nuevo), `backend/tests/integration/csrf-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 62→**70 pass / 0 fail** · integ 248→**253 pass / 0 fail** · E2E **58/58** · E2E agente **10/10** · `lint:comments` OK | `cookie-parser` añadido. Double-submit solo cuando hay cookie de sesión, comparación en tiempo constante, 403 fijo. `COOKIE_SAMESITE`/`COOKIE_SECURE` con `none` forzando `Secure` |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 
