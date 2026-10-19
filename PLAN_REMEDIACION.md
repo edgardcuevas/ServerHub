@@ -741,11 +741,18 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 
 #### 2.2 · Backend — modificar
 
-- [ ] **2.2a · `auth.middleware.js` lee la cookie**
+- [x] **2.2a · `auth.middleware.js` lee la cookie**
   - **Archivo:** `backend/src/middlewares/auth.middleware.js`
   - **Qué:** leer el access token de `req.cookies` primero, con **fallback a la cabecera
     `Authorization`** durante la transición. Así un API client existente no se rompe de golpe.
   - **Verificar:** login con cookie funciona; petición con header antiguo sigue funcionando.
+  - **Nota:** `sh_at` tiene prioridad: si la cookie existe y es inválida, la petición es
+    **401** aunque la cabecera traiga un JWT bueno. Es deliberado: una cabecera vieja no debe
+    resucitar una sesión que el navegador ya cerró. `Bearer` sigue aceptándose, incluida la
+    cabecera mal formada cuando hay cookie válida.
+  - **Validación:** 5 tests de integración contra la app montada con un JWT firmado en la
+    prueba: cabecera sola, cookie sola, prioridad de cookie, sin credenciales y cabecera
+    mal formada.
 
 - [ ] **2.2b · Rutas de refresh y logout**
   - **Archivo:** `backend/src/routes/auth.routes.js`,
@@ -959,6 +966,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **2.1c** Servicio de refresh tokens | `backend/src/services/refresh-token.service.js` (nuevo), `backend/src/config/env.js`, `backend/tests/integration/refresh-token.service.test.js` (nuevo), `backend/tests/helpers/database.helper.js`, `backend/tests/unit/config/db-pool.test.js`, `DOCUMENTACION.md` | unit **62 pass / 0 fail** · integ 241→**248 pass / 0 fail** · E2E **58/58** | Emisión, rotación transaccional con `FOR UPDATE`, reutilización revoca la familia, caducidad, aislamiento entre usuarios y revocación idempotente. `REFRESH_TOKEN_PEPPER` validado al arrancar |
 | 2026-10-19 | **2.1d** Middleware CSRF | `backend/src/middlewares/csrf.middleware.js` (nuevo), `backend/src/utils/cookie.util.js` (nuevo), `backend/src/app.js`, `backend/src/config/env.js`, `backend/package.json`, `backend/tests/unit/middlewares/csrf.middleware.test.js` (nuevo), `backend/tests/integration/csrf-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 62→**70 pass / 0 fail** · integ 248→**253 pass / 0 fail** · E2E **58/58** · E2E agente **10/10** · `lint:comments` OK | `cookie-parser` añadido. Double-submit solo cuando hay cookie de sesión, comparación en tiempo constante, 403 fijo. `COOKIE_SAMESITE`/`COOKIE_SECURE` con `none` forzando `Secure` |
 | 2026-10-19 | **2.1e** Validador de registro | `backend/src/validators/auth.validator.js` (nuevo), `backend/src/routes/auth.routes.js`, `backend/tests/unit/validators/auth.validator.test.js` (nuevo), `backend/tests/integration/auth-validator-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 70→**75 pass / 0 fail** · integ 253→**257 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | Joi en `/register` (no en login): nombre 2–80, correo válido y contraseña 10–72 con mayúscula, minúscula y dígito. Verificado que un usuario con contraseña corta anterior a la política sigue entrando |
+| 2026-10-19 | **2.2a** Auth por cookie con fallback | `backend/src/middlewares/auth.middleware.js`, `backend/tests/integration/auth-cookie.middleware.test.js` (nuevo), `DOCUMENTACION.md` | integ 257→**262 pass / 0 fail** · E2E **58/58** · unit **75** | `sh_at` con prioridad sobre `Authorization: Bearer`; la cabecera sigue aceptándose. Verificado con JWT firmado en la prueba: cookie sola, cabecera sola y cookie inválida que gana a una cabecera válida |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 
