@@ -1,12 +1,18 @@
 import { useNavigate } from "react-router-dom";
+import { logout } from "../../services/authService";
 import Button from "../ui/Button";
 
 function AppShell({ children }) {
   const navigate = useNavigate();
 
-  function cerrarSesion() {
-    localStorage.removeItem("token");
-    navigate("/login", { replace: true });
+  async function cerrarSesion() {
+
+    try {
+      await logout();
+    } finally {
+      navigate("/login", { replace: true });
+    }
+
   }
 
   return (

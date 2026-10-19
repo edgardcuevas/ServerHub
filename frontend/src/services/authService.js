@@ -1,9 +1,12 @@
-import API_URL from "../config/api";
+import {
+  apiFetch,
+  setCsrfToken
+} from "./apiClient";
 
 export async function login(email, password) {
 
-  const respuesta = await fetch(
-    `${API_URL}/api/auth/login`,
+  const datos = await apiFetch(
+    "/api/auth/login",
     {
       method: "POST",
       headers: {
@@ -16,13 +19,16 @@ export async function login(email, password) {
     }
   );
 
-  return await respuesta.json();
+  if (datos?.csrfToken) setCsrfToken(datos.csrfToken);
+
+  return datos;
+
 }
 
 export async function register(name, email, password) {
 
-  const respuesta = await fetch(
-    `${API_URL}/api/auth/register`,
+  return await apiFetch(
+    "/api/auth/register",
     {
       method: "POST",
       headers: {
@@ -36,5 +42,27 @@ export async function register(name, email, password) {
     }
   );
 
-  return await respuesta.json();
+}
+
+export async function logout() {
+
+  const datos = await apiFetch(
+    "/api/auth/logout",
+    { method: "POST" }
+  );
+
+  setCsrfToken(null);
+
+  return datos;
+
+}
+
+export async function getProfile({ sinReintento = false } = {}) {
+
+  return await apiFetch(
+    "/api/auth/profile",
+    {},
+    { sinReintento }
+  );
+
 }

@@ -39,7 +39,6 @@ function Register() {
       const sesion = await login(email, password);
 
       if (sesion.success) {
-        localStorage.setItem("token", sesion.token);
         navigate("/dashboard", { replace: true });
       } else {
         navigate("/login", { replace: true });
