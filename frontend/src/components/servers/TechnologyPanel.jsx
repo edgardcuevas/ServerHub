@@ -12,8 +12,6 @@ function TechnologyPanel({ serverId, adminToken }) {
   const [operatingSystem, setOperatingSystem] = useState(null);
   const [technologies, setTechnologies] = useState([]);
 
-  const token = localStorage.getItem("token");
-
   useEffect(() => {
     cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -26,10 +24,10 @@ function TechnologyPanel({ serverId, adminToken }) {
 
     try {
 
-      const datos = await getTechnologyDiscovery(token, adminToken, serverId);
+      const datos = await getTechnologyDiscovery(adminToken, serverId);
       if (!datos.success) throw new Error(datos.message || "No se pudo iniciar el descubrimiento");
 
-      const resultado = await waitForCommand(token, adminToken, serverId, datos.command.id, { timeoutMs: 45000 });
+      const resultado = await waitForCommand(adminToken, serverId, datos.command.id, { timeoutMs: 45000 });
 
       setOperatingSystem(resultado.operatingSystem || null);
       setTechnologies(resultado.technologies || []);

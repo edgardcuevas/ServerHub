@@ -14,7 +14,6 @@ function ServiceDetailsModal({ serverId, adminToken, service, onClose, onCambio 
   const [accionando, setAccionando] = useState(null);
 
   const showToast = useToast();
-  const token = localStorage.getItem("token");
   const tech = detectarTecnologia(service.name, "Servicio");
 
   useEffect(() => {
@@ -29,10 +28,10 @@ function ServiceDetailsModal({ serverId, adminToken, service, onClose, onCambio 
 
     try {
 
-      const datos = await getServiceDetails(token, adminToken, serverId, service.name);
+      const datos = await getServiceDetails(adminToken, serverId, service.name);
       if (!datos.success) throw new Error(datos.message || "No se pudo obtener el detalle del servicio");
 
-      const resultado = await waitForCommand(token, adminToken, serverId, datos.command.id);
+      const resultado = await waitForCommand(adminToken, serverId, datos.command.id);
       setDetalle(resultado);
 
     } catch (err) {
@@ -59,10 +58,10 @@ function ServiceDetailsModal({ serverId, adminToken, service, onClose, onCambio 
         accion === "stop" ? stopService :
         restartService;
 
-      const datos = await funcion(token, adminToken, serverId, service.name);
+      const datos = await funcion(adminToken, serverId, service.name);
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast(
         accion === "start" ? "Servicio iniciado" :

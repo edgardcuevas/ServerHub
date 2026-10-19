@@ -56,8 +56,7 @@ function AdminSessionPanel({ serverId, onSessionChange }) {
 
     try {
 
-      const token = localStorage.getItem("token");
-      const datos = await createAdminSession(token, serverId, password);
+      const datos = await createAdminSession(serverId, password);
 
       if (!datos.success) {
         setUnlockError(datos.message || "Contraseña administrativa incorrecta");
@@ -88,8 +87,7 @@ function AdminSessionPanel({ serverId, onSessionChange }) {
 
     try {
 
-      const token = localStorage.getItem("token");
-      await logoutAdminSession(token, serverId, session.token);
+      await logoutAdminSession(serverId, session.token);
 
     } catch (error) {
 

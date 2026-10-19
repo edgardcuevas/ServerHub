@@ -18,9 +18,7 @@ useEffect(() => {
 
     try {
 
-      const token = localStorage.getItem("token");
-
-      const datos = await getDashboard(token);
+      const datos = await getDashboard();
 
       setDashboard(datos.dashboard);
 

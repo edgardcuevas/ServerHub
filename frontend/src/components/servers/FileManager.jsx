@@ -91,7 +91,6 @@ function FileManager({ serverId, adminToken }) {
 
   const showToast = useToast();
   const currentPath = pathStack[pathStack.length - 1];
-  const token = localStorage.getItem("token");
   const requestIdRef = useRef(0);
 
   async function cargar(path, opciones = {}) {
@@ -105,14 +104,14 @@ function FileManager({ serverId, adminToken }) {
 
   try {
 
-    const datos = await browseFiles(token, adminToken, serverId, path);
+    const datos = await browseFiles(adminToken, serverId, path);
 
     if (!datos.success) {
       throw new Error(datos.message || "No se pudo listar la carpeta");
     }
 
     const command = datos.command;
-    const resultado = await waitForCommand(token, adminToken, serverId, command.id);
+    const resultado = await waitForCommand(adminToken, serverId, command.id);
 
     if (idPeticion !== requestIdRef.current) return;
 
@@ -194,11 +193,11 @@ function FileManager({ serverId, adminToken }) {
     try {
 
       const nuevaRuta = unirRuta(currentPath, nombre.trim());
-      const datos = await createFolder(token, adminToken, serverId, nuevaRuta);
+      const datos = await createFolder(adminToken, serverId, nuevaRuta);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Carpeta creada");
       setShowNewFolder(false);
@@ -227,11 +226,11 @@ function FileManager({ serverId, adminToken }) {
 
       const nuevaRuta = unirRuta(currentPath, nombre.trim());
       const contenidoBase64 = textoABase64(contenido || "");
-      const datos = await uploadFile(token, adminToken, serverId, nuevaRuta, contenidoBase64);
+      const datos = await uploadFile(adminToken, serverId, nuevaRuta, contenidoBase64);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Archivo creado");
       setShowNewFile(false);
@@ -259,11 +258,11 @@ function FileManager({ serverId, adminToken }) {
     try {
 
       const nuevaRuta = unirRuta(carpetaPadre(renaming.path), nuevoNombre.trim());
-      const datos = await renameFile(token, adminToken, serverId, renaming.path, nuevaRuta);
+      const datos = await renameFile(adminToken, serverId, renaming.path, nuevaRuta);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Renombrado correctamente");
       setRenaming(null);
@@ -290,11 +289,11 @@ function FileManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await moveFile(token, adminToken, serverId, moving.path, destino.trim());
+      const datos = await moveFile(adminToken, serverId, moving.path, destino.trim());
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Movido correctamente");
       setMoving(null);
@@ -321,11 +320,11 @@ function FileManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await deleteFile(token, adminToken, serverId, deleting.path);
+      const datos = await deleteFile(adminToken, serverId, deleting.path);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Eliminado correctamente");
       setDeleting(null);
@@ -350,11 +349,11 @@ function FileManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await requestStreamDownload(token, adminToken, serverId, item.path);
+      const datos = await requestStreamDownload(adminToken, serverId, item.path);
 
       if (!datos.success) throw new Error(datos.message);
 
-            const { blob } = await downloadStream(token, adminToken, datos.transferId);
+            const { blob } = await downloadStream(adminToken, datos.transferId);
 
       const url = URL.createObjectURL(blob);
       const enlace = document.createElement("a");
@@ -382,7 +381,7 @@ function FileManager({ serverId, adminToken }) {
 
     try {
 
-      const { blob, fileName } = await downloadCommandResult(token, editingFile.commandId);
+      const { blob, fileName } = await downloadCommandResult(editingFile.commandId);
 
       const url = URL.createObjectURL(blob);
       const enlace = document.createElement("a");
@@ -411,11 +410,11 @@ function FileManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await requestDownload(token, adminToken, serverId, item.path);
+      const datos = await requestDownload(adminToken, serverId, item.path);
 
       if (!datos.success) throw new Error(datos.message);
 
-      const resultado = await waitForCommand(token, adminToken, serverId, datos.command.id);
+      const resultado = await waitForCommand(adminToken, serverId, datos.command.id);
 
         setEditingFile({
         path: item.path,
@@ -446,11 +445,11 @@ function FileManager({ serverId, adminToken }) {
     try {
 
       const contenidoBase64 = textoABase64(nuevoContenido);
-      const datos = await uploadFile(token, adminToken, serverId, editingFile.path, contenidoBase64);
+      const datos = await uploadFile(adminToken, serverId, editingFile.path, contenidoBase64);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Archivo guardado");
       setEditingFile(null);
@@ -479,11 +478,11 @@ function FileManager({ serverId, adminToken }) {
     try {
 
       const rutaDestino = unirRuta(currentPath, archivo.name);
-      const datos = await requestStreamUpload(token, adminToken, serverId, rutaDestino);
+      const datos = await requestStreamUpload(adminToken, serverId, rutaDestino);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await uploadStream(token, adminToken, datos.transferId, archivo);
+      await uploadStream(adminToken, datos.transferId, archivo);
 
       showToast("Archivo subido");
       cargar(currentPath);
@@ -510,11 +509,11 @@ function FileManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await searchFiles(token, adminToken, serverId, currentPath, searchTerm.trim(), 100);
+      const datos = await searchFiles(adminToken, serverId, currentPath, searchTerm.trim(), 100);
 
       if (!datos.success) throw new Error(datos.message || "No se pudo buscar en el servidor");
 
-      const resultado = await waitForCommand(token, adminToken, serverId, datos.command.id);
+      const resultado = await waitForCommand(adminToken, serverId, datos.command.id);
 
       setBusquedaServidor(resultado);
 

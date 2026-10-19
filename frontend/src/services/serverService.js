@@ -1,138 +1,49 @@
-import API_URL from "../config/api";
-import { handleResponse } from "./apiClient";
+import { apiFetch } from "./apiClient";
 
-export async function getServers(token) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function getServers() {
+  return apiFetch("/api/server");
 }
 
-export async function createServer(token, data) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify(data)
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function createServer(data) {
+  return apiFetch("/api/server", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
 }
 
-export async function getServerById(token, id) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${id}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function getServerById(id) {
+  return apiFetch(`/api/server/${id}`);
 }
 
-export async function updateServer(token, id, data) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${id}`,
-    {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify(data)
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function updateServer(id, data) {
+  return apiFetch(`/api/server/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
 }
 
-export async function deleteServer(token, id) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${id}`,
-    {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function deleteServer(id) {
+  return apiFetch(`/api/server/${id}`, { method: "DELETE" });
 }
 
-export async function getServerAgent(token, id) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${id}/agent`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function getServerAgent(id) {
+  return apiFetch(`/api/server/${id}/agent`);
 }
 
-export async function getServerMetrics(token, id) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${id}/metrics`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function getServerMetrics(id) {
+  return apiFetch(`/api/server/${id}/metrics`);
 }
 
-export async function getLatestMetrics(token, id) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${id}/latest`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function getLatestMetrics(id) {
+  return apiFetch(`/api/server/${id}/latest`);
 }
 
-export async function verifyServerPassword(token, id, password) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${id}/verify-password`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ password })
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function verifyServerPassword(id, password) {
+  return apiFetch(`/api/server/${id}/verify-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password })
+  });
 }

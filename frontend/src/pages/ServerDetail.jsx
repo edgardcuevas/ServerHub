@@ -41,14 +41,12 @@ function ServerDetail() {
 
     try {
 
-      const token = localStorage.getItem("token");
-
       const [serverDatos, agentDatos, latestDatos, metricsDatos] =
         await Promise.all([
-          getServerById(token, id),
-          getServerAgent(token, id),
-          getLatestMetrics(token, id),
-          getServerMetrics(token, id)
+          getServerById(id),
+          getServerAgent(id),
+          getLatestMetrics(id),
+          getServerMetrics(id)
         ]);
 
       if (serverDatos.success) setServer(serverDatos.server);
@@ -72,11 +70,9 @@ function ServerDetail() {
 
     try {
 
-      const token = localStorage.getItem("token");
-
       const [agentDatos, latestDatos] = await Promise.all([
-        getServerAgent(token, id),
-        getLatestMetrics(token, id)
+        getServerAgent(id),
+        getLatestMetrics(id)
       ]);
 
       if (agentDatos.success) setAgent(agentDatos.agent);
@@ -105,9 +101,7 @@ function ServerDetail() {
 
     try {
 
-      const token = localStorage.getItem("token");
-
-      const datos = await createRegistrationKey(token, id);
+      const datos = await createRegistrationKey(id);
 
       if (datos.success) {
         setRegistrationKey(datos.key.registration_key);
@@ -144,8 +138,7 @@ async function verHistorialClaves() {
 
   try {
 
-    const token = localStorage.getItem("token");
-    const datos = await getKeys(token);
+    const datos = await getKeys();
 
     if (!datos.success) throw new Error(datos.message || "No se pudo cargar el historial");
 

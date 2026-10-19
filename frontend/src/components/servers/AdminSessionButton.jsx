@@ -35,8 +35,7 @@ function AdminSessionButton({ serverId }) {
 
     try {
 
-      const token = localStorage.getItem("token");
-      const datos = await createAdminSession(token, serverId, password);
+      const datos = await createAdminSession(serverId, password);
 
       if (!datos.success) {
         setUnlockError(datos.message || "Contraseña administrativa incorrecta");

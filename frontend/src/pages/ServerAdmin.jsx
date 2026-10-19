@@ -45,8 +45,7 @@ function ServerAdmin() {
 
     async function cargarServidor() {
       try {
-        const token = localStorage.getItem("token");
-        const datos = await getServerById(token, id);
+        const datos = await getServerById(id);
         if (datos.success) setServer(datos.server);
       } catch (error) {
         console.error(error);
@@ -85,8 +84,7 @@ function ServerAdmin() {
 
     try {
 
-      const token = localStorage.getItem("token");
-      await logoutAdminSession(token, id, session.token);
+      await logoutAdminSession(id, session.token);
 
     } catch (error) {
 

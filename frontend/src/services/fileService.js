@@ -1,125 +1,86 @@
-import API_URL from "../config/api";
-import { handleResponse } from "./apiClient";
+import { apiFetch, apiRequest, adminHeaders } from "./apiClient";
 
 const PATH_STORAGE_PREFIX = "sh_file_path_";
 
-async function llamarFiles(token, adminToken, serverId, accion, body) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${serverId}/files/${accion}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        "x-admin-session": adminToken
-      },
-      body: JSON.stringify(body)
-    }
-  );
-
-  return await handleResponse(respuesta);
+function llamarFiles(adminToken, serverId, accion, body) {
+  return apiFetch(`/api/server/${serverId}/files/${accion}`, {
+    method: "POST",
+    headers: adminHeaders(adminToken, true),
+    body: JSON.stringify(body)
+  });
 }
 
-export function browseFiles(token, adminToken, serverId, path) {
-  return llamarFiles(token, adminToken, serverId, "browse", { path });
+export function browseFiles(adminToken, serverId, path) {
+  return llamarFiles(adminToken, serverId, "browse", { path });
 }
 
-export function requestDownload(token, adminToken, serverId, path) {
-  return llamarFiles(token, adminToken, serverId, "download", { path });
+export function requestDownload(adminToken, serverId, path) {
+  return llamarFiles(adminToken, serverId, "download", { path });
 }
 
-export function uploadFile(token, adminToken, serverId, path, content) {
-  return llamarFiles(token, adminToken, serverId, "upload", { path, content });
+export function uploadFile(adminToken, serverId, path, content) {
+  return llamarFiles(adminToken, serverId, "upload", { path, content });
 }
 
-export function createFolder(token, adminToken, serverId, path) {
-  return llamarFiles(token, adminToken, serverId, "create-folder", { path });
+export function createFolder(adminToken, serverId, path) {
+  return llamarFiles(adminToken, serverId, "create-folder", { path });
 }
 
-export function renameFile(token, adminToken, serverId, oldPath, newPath) {
-  return llamarFiles(token, adminToken, serverId, "rename", { oldPath, newPath });
+export function renameFile(adminToken, serverId, oldPath, newPath) {
+  return llamarFiles(adminToken, serverId, "rename", { oldPath, newPath });
 }
 
-export function deleteFile(token, adminToken, serverId, path) {
-  return llamarFiles(token, adminToken, serverId, "delete", { path });
+export function deleteFile(adminToken, serverId, path) {
+  return llamarFiles(adminToken, serverId, "delete", { path });
 }
 
-export function moveFile(token, adminToken, serverId, sourcePath, destinationPath) {
-  return llamarFiles(token, adminToken, serverId, "move", { sourcePath, destinationPath });
+export function moveFile(adminToken, serverId, sourcePath, destinationPath) {
+  return llamarFiles(adminToken, serverId, "move", { sourcePath, destinationPath });
 }
 
-export function searchFiles(token, adminToken, serverId, rootPath, query, limit = 100) {
-  return llamarFiles(token, adminToken, serverId, "search", { rootPath, query, limit });
+export function searchFiles(
+  adminToken,
+  serverId,
+  rootPath,
+  query,
+  limit = 100
+) {
+  return llamarFiles(adminToken, serverId, "search", { rootPath, query, limit });
 }
 
-export async function requestStreamDownload(token, adminToken, serverId, path) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/transfers/${serverId}/download`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        "x-admin-session": adminToken
-      },
-      body: JSON.stringify({ filePath: path })
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function requestStreamDownload(adminToken, serverId, path) {
+  return apiFetch(`/api/transfers/${serverId}/download`, {
+    method: "POST",
+    headers: adminHeaders(adminToken, true),
+    body: JSON.stringify({ filePath: path })
+  });
 }
 
-export async function downloadStream(token, adminToken, transferId) {
+export async function downloadStream(adminToken, transferId) {
 
-  const respuesta = await fetch(
-    `${API_URL}/api/transfers/download/${transferId}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "x-admin-session": adminToken
-      }
-    }
+  const respuesta = await apiRequest(
+    `/api/transfers/download/${transferId}`,
+    { headers: adminHeaders(adminToken) }
   );
 
   if (!respuesta.ok) {
-    let mensaje = "No se pudo descargar el archivo";
-    try {
-      const datosError = await respuesta.json();
-      mensaje = datosError.message || mensaje;
-    } catch {
-      // la respuesta no vino en JSON
-    }
-    throw new Error(mensaje);
+    throw new Error(await mensajeDeError(
+      respuesta,
+      "No se pudo descargar el archivo"
+    ));
   }
 
-  const disposition = respuesta.headers.get("Content-Disposition") || "";
-  const match = disposition.match(/filename="(.+)"/);
-  const fileName = match ? match[1] : "archivo";
+  return await leerBlob(respuesta);
 
-  const blob = await respuesta.blob();
-
-  return { blob, fileName };
 }
 
-export async function getCommandStatus(token, adminToken, serverId, commandId) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${serverId}/commands/${commandId}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "x-admin-session": adminToken
-      }
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function getCommandStatus(adminToken, serverId, commandId) {
+  return apiFetch(`/api/server/${serverId}/commands/${commandId}`, {
+    headers: adminHeaders(adminToken)
+  });
 }
 
 export async function waitForCommand(
-  token,
   adminToken,
   serverId,
   commandId,
@@ -130,7 +91,7 @@ export async function waitForCommand(
 
   while (Date.now() - inicio < timeoutMs) {
 
-    const datos = await getCommandStatus(token, adminToken, serverId, commandId);
+    const datos = await getCommandStatus(adminToken, serverId, commandId);
 
     if (!datos.success) {
       throw new Error(datos.message || "No se pudo consultar el comando");
@@ -150,28 +111,18 @@ export async function waitForCommand(
   throw new Error("Tiempo de espera agotado");
 }
 
-export async function downloadCommandResult(token, commandId) {
+export async function downloadCommandResult(commandId) {
 
-  const respuesta = await fetch(
-    `${API_URL}/api/agent/commands/download/${commandId}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    }
+  const respuesta = await apiRequest(
+    `/api/agent/commands/download/${commandId}`
   );
 
   if (!respuesta.ok) {
     throw new Error("No se pudo descargar el archivo");
   }
 
-  const disposition = respuesta.headers.get("Content-Disposition") || "";
-  const match = disposition.match(/filename="(.+)"/);
-  const fileName = match ? match[1] : "archivo";
+  return await leerBlob(respuesta);
 
-  const blob = await respuesta.blob();
-
-  return { blob, fileName };
 }
 
 export function getStoredPath(serverId) {
@@ -195,35 +146,22 @@ export function clearStoredPath(serverId) {
   sessionStorage.removeItem(PATH_STORAGE_PREFIX + serverId);
 }
 
-
-
-export async function requestStreamUpload(token, adminToken, serverId, path) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/transfers/${serverId}/upload`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        "x-admin-session": adminToken
-      },
-      body: JSON.stringify({ filePath: path })
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function requestStreamUpload(adminToken, serverId, path) {
+  return apiFetch(`/api/transfers/${serverId}/upload`, {
+    method: "POST",
+    headers: adminHeaders(adminToken, true),
+    body: JSON.stringify({ filePath: path })
+  });
 }
 
-export async function uploadStream(token, adminToken, transferId, archivo) {
+export async function uploadStream(adminToken, transferId, archivo) {
 
-  const respuesta = await fetch(
-    `${API_URL}/api/transfers/upload/${transferId}`,
+  const respuesta = await apiRequest(
+    `/api/transfers/upload/${transferId}`,
     {
       method: "PUT",
       headers: {
-        Authorization: `Bearer ${token}`,
-        "x-admin-session": adminToken,
+        ...adminHeaders(adminToken),
         "Content-Type": archivo.type || "application/octet-stream"
       },
       body: archivo
@@ -237,4 +175,28 @@ export async function uploadStream(token, adminToken, transferId, archivo) {
   }
 
   return datos;
+
+}
+
+async function mensajeDeError(respuesta, porDefecto) {
+
+  try {
+    const datos = await respuesta.json();
+    return datos.message || porDefecto;
+  } catch {
+    return porDefecto;
+  }
+
+}
+
+async function leerBlob(respuesta) {
+
+  const disposition = respuesta.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="(.+)"/);
+  const fileName = match ? match[1] : "archivo";
+
+  const blob = await respuesta.blob();
+
+  return { blob, fileName };
+
 }

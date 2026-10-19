@@ -67,7 +67,6 @@ function ProcessDetailsModal({ serverId, adminToken, proceso, onClose, onCambio 
   const [accionando, setAccionando] = useState(null);
 
   const showToast = useToast();
-  const token = localStorage.getItem("token");
   const tech = detectarTecnologia(proceso.name, "Proceso");
 
   useEffect(() => {
@@ -83,9 +82,9 @@ function ProcessDetailsModal({ serverId, adminToken, proceso, onClose, onCambio 
     try {
 
       const [datosDetalles, datosClasificacion, datosArbol] = await Promise.all([
-        getProcessDetails(token, adminToken, serverId, proceso.pid),
-        classifyProcess(token, adminToken, serverId, proceso.pid),
-        getProcessTree(token, adminToken, serverId)
+        getProcessDetails(adminToken, serverId, proceso.pid),
+        classifyProcess(adminToken, serverId, proceso.pid),
+        getProcessTree(adminToken, serverId)
       ]);
 
       if (!datosDetalles.success) throw new Error(datosDetalles.message || "No se pudieron obtener los detalles");
@@ -93,9 +92,9 @@ function ProcessDetailsModal({ serverId, adminToken, proceso, onClose, onCambio 
       if (!datosArbol.success) throw new Error(datosArbol.message || "No se pudo obtener el árbol de procesos");
 
       const [resultadoDetalles, resultadoClasificacion, resultadoArbol] = await Promise.all([
-        waitForCommand(token, adminToken, serverId, datosDetalles.command.id),
-        waitForCommand(token, adminToken, serverId, datosClasificacion.command.id),
-        waitForCommand(token, adminToken, serverId, datosArbol.command.id)
+        waitForCommand(adminToken, serverId, datosDetalles.command.id),
+        waitForCommand(adminToken, serverId, datosClasificacion.command.id),
+        waitForCommand(adminToken, serverId, datosArbol.command.id)
       ]);
 
       setDetalles(resultadoDetalles);
@@ -121,10 +120,10 @@ function ProcessDetailsModal({ serverId, adminToken, proceso, onClose, onCambio 
 
     try {
 
-      const datos = await killProcess(token, adminToken, serverId, proceso.pid);
+      const datos = await killProcess(adminToken, serverId, proceso.pid);
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Proceso terminado");
       onCambio();
@@ -150,10 +149,10 @@ function ProcessDetailsModal({ serverId, adminToken, proceso, onClose, onCambio 
 
     try {
 
-      const datos = await restartService(token, adminToken, serverId, clasificacion.service.name);
+      const datos = await restartService(adminToken, serverId, clasificacion.service.name);
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Servicio reiniciado");
       onCambio();

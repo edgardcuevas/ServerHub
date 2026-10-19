@@ -23,9 +23,7 @@ function Servers() {
 
     try {
 
-      const token = localStorage.getItem("token");
-
-      const datos = await getServers(token);
+      const datos = await getServers();
 
       setServers(datos.servers || []);
 
@@ -54,10 +52,7 @@ function Servers() {
 
     try {
 
-      const token = localStorage.getItem("token");
-
       const verificacion = await verifyServerPassword(
-        token,
         deletingServer.id,
         password
       );
@@ -67,7 +62,7 @@ function Servers() {
         return;
       }
 
-            await deleteServer(token, deletingServer.id);
+            await deleteServer(deletingServer.id);
 
       setDeletingServer(null);
 

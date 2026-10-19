@@ -17,9 +17,7 @@ function EditServerModal({ server, onClose, onUpdated }) {
     setLoading(true);
 
     try {
-      const token = localStorage.getItem("token");
-
-      const datos = await updateServer(token, server.id, {
+      const datos = await updateServer(server.id, {
         name,
         description,
         status: server.status

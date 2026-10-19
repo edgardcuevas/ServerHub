@@ -1,41 +1,21 @@
-import API_URL from "../config/api";
-import { handleResponse } from "./apiClient";
-
+import { apiFetch } from "./apiClient";
 
 const STORAGE_PREFIX = "sh_admin_session_";
 
-export async function createAdminSession(token, serverId, password) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${serverId}/admin-session`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ password })
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function createAdminSession(serverId, password) {
+  return apiFetch(`/api/server/${serverId}/admin-session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password })
+  });
 }
 
-export async function logoutAdminSession(token, serverId, sessionToken) {
-
-  const respuesta = await fetch(
-    `${API_URL}/api/server/${serverId}/admin-session/logout`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ token: sessionToken })
-    }
-  );
-
-  return await handleResponse(respuesta);
+export function logoutAdminSession(serverId, sessionToken) {
+  return apiFetch(`/api/server/${serverId}/admin-session/logout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: sessionToken })
+  });
 }
 
 export function getStoredAdminSession(serverId) {

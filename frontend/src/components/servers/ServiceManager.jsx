@@ -27,7 +27,6 @@ function ServiceManager({ serverId, adminToken }) {
   const [detalleServicio, setDetalleServicio] = useState(null);
 
   const showToast = useToast();
-  const token = localStorage.getItem("token");
 
   async function cargar() {
 
@@ -36,11 +35,11 @@ function ServiceManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await listServices(token, adminToken, serverId);
+      const datos = await listServices(adminToken, serverId);
 
       if (!datos.success) throw new Error(datos.message || "No se pudo listar los servicios");
 
-      const resultado = await waitForCommand(token, adminToken, serverId, datos.command.id);
+      const resultado = await waitForCommand(adminToken, serverId, datos.command.id);
 
       setServices(resultado.services || []);
 
@@ -73,11 +72,11 @@ function ServiceManager({ serverId, adminToken }) {
         accion === "stop" ? stopService :
         restartService;
 
-      const datos = await funcion(token, adminToken, serverId, serviceName);
+      const datos = await funcion(adminToken, serverId, serviceName);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast(
         accion === "start" ? "Servicio iniciado" :

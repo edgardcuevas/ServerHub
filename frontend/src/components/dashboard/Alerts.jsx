@@ -29,11 +29,9 @@ function Alerts() {
 
     try {
 
-      const token = localStorage.getItem("token");
-
       const [alertsDatos, serversDatos] = await Promise.all([
-        incluirResueltas ? getAlerts(token) : getActiveAlerts(token),
-        getServers(token)
+        incluirResueltas ? getAlerts() : getActiveAlerts(),
+        getServers()
       ]);
 
       if (alertsDatos.success) setAlerts(alertsDatos.alerts || []);

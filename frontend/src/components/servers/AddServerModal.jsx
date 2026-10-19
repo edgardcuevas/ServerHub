@@ -21,8 +21,7 @@ function AddServerModal({ onClose, onCreated }) {
     setLoading(true);
 
     try {
-      const token = localStorage.getItem("token");
-      const datos = await createServer(token, { name, description, adminPassword });
+      const datos = await createServer({ name, description, adminPassword });
 
       if (!datos.success) {
         setError(datos.message || "No se pudo crear el servidor");
@@ -32,7 +31,6 @@ function AddServerModal({ onClose, onCreated }) {
       onCreated();
 
       const keyDatos = await createRegistrationKey(
-        token,
         datos.server.id
       );
 

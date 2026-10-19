@@ -10,7 +10,6 @@ function SystemActions({ serverId, adminToken }) {
   const [confirmingReboot, setConfirmingReboot] = useState(false);
   const [working, setWorking] = useState(false);
   const showToast = useToast();
-  const token = localStorage.getItem("token");
 
   async function reiniciarServidor() {
 
@@ -18,11 +17,11 @@ function SystemActions({ serverId, adminToken }) {
 
     try {
 
-      const datos = await rebootServer(token, adminToken, serverId);
+      const datos = await rebootServer(adminToken, serverId);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Reinicio del servidor enviado");
       setConfirmingReboot(false);

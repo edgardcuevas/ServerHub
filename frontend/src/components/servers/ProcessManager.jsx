@@ -18,7 +18,6 @@ function ProcessManager({ serverId, adminToken }) {
   const [detalleProceso, setDetalleProceso] = useState(null);
 
   const showToast = useToast();
-  const token = localStorage.getItem("token");
 
   async function cargar() {
 
@@ -27,11 +26,11 @@ function ProcessManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await listProcesses(token, adminToken, serverId);
+      const datos = await listProcesses(adminToken, serverId);
 
       if (!datos.success) throw new Error(datos.message || "No se pudo listar los procesos");
 
-      const resultado = await waitForCommand(token, adminToken, serverId, datos.command.id);
+      const resultado = await waitForCommand(adminToken, serverId, datos.command.id);
 
       setProcesses(resultado.processes || []);
       setLoaded(true);
@@ -55,11 +54,11 @@ function ProcessManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await killProcess(token, adminToken, serverId, pid);
+      const datos = await killProcess(adminToken, serverId, pid);
 
       if (!datos.success) throw new Error(datos.message);
 
-      await waitForCommand(token, adminToken, serverId, datos.command.id);
+      await waitForCommand(adminToken, serverId, datos.command.id);
 
       showToast("Proceso terminado");
       setConfirmingKill(null);
