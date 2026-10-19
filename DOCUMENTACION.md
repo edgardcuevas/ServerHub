@@ -164,7 +164,7 @@ El codigo carga estas variables con `dotenv`. Las variables SSH existen en la co
 
 ## 8. Datos y reglas de negocio
 
-El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`, `agents`, `server_metrics`, `alerts`, `admin_sessions`, `agent_commands` y `audit_logs`.
+El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`, `agents`, `server_metrics`, `alerts`, `admin_sessions`, `refresh_tokens`, `agent_commands` y `audit_logs`.
 
 - Un usuario es propietario de sus servidores.
 - Una clave de registro vence en 24 horas y se marca como usada al registrar el agente.
@@ -173,8 +173,9 @@ El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`,
 - Un agente se considera offline cuando su ultimo heartbeat supera 2 minutos o no existe.
 - No se duplican alertas activas del mismo tipo para un servidor.
 - Las metricas de mas de 90 dias se eliminan en la tarea de limpieza.
+- Un refresh token se guarda solo como HMAC-SHA-256, nunca en claro. Cada uso lo rota; presentar uno ya rotado revoca toda su familia (`family_id`).
 
-No hay migraciones ni scripts SQL en el repositorio. La base de datos debe prepararse externamente con las columnas que las consultas del backend utilizan.
+Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f` (o el cliente que corresponda). El backend no las ejecuta al arrancar.
 
 ## 9. Autenticacion y sesiones administrativas
 

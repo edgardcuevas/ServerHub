@@ -670,13 +670,21 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     imprime, no depende de la BD) pasa sin cambios. Los 15 tests del fichero original siguen
     verdes, y el ciclo real de sesión administrativa se revalida en la E2E del backend.
 
-- [ ] **2.1b · Tabla `refresh_tokens`**
+- [x] **2.1b · Tabla `refresh_tokens`**
   - **Archivo:** nuevo `backend/migrations/xxx_refresh_tokens.sql`
   - **Qué:** `CREATE TABLE IF NOT EXISTS refresh_tokens` con: id, user_id, token_hash
     (HMAC, nunca el token), family_id (para detectar reutilización), expires_at,
     revoked_at, created_at, `replaced_by`.
   - **Aprobado por el usuario.** No toca ninguna tabla existente.
   - **Verificar:** el SQL es idempotente (ejecutarlo 2 veces no falla).
+  - **Nota:** `backend/migrations/20261019_refresh_tokens.sql`. `token_hash char(64)` con
+    `UNIQUE`, `family_id uuid NOT NULL`, FK a `users` con `ON DELETE CASCADE` y
+    `replaced_by` autorreferente con `ON DELETE SET NULL`. Índices por `family_id` (revocar
+    una familia es la operación crítica), `user_id` y `expires_at`. Aplicada dos veces en
+    `serverhub_test` y en `serverhub` sin error. El test
+    `tests/integration/refresh-tokens-migration.test.js` (4 casos) la aplica **dos veces**
+    sobre un esquema temporal aislado con su propia tabla `users`, y comprueba columnas,
+    unicidad, FKs e índices.
 
 - [ ] **2.1c · Servicio de refresh tokens**
   - **Archivo:** nuevo `backend/src/services/refresh-token.service.js`
@@ -915,6 +923,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **1.2f** Pool de PostgreSQL | `backend/src/config/db.js`, `backend/src/config/env.js`, `backend/tests/unit/config/db-pool.test.js` (nuevo), `DOCUMENTACION.md` | unit **62** | `max`, `idleTimeoutMillis` y `connectionTimeoutMillis` desde env, con respaldo seguro ante valores inválidos |
 | 2026-10-19 | **1.2g** Health check real | `backend/src/controllers/health.controller.js`, `backend/tests/unit/controllers/health.controller.test.js` (nuevo), `backend/tests/integration/health-route.test.js` (nuevo), `backend/scripts/e2e-validacion.js`, `DOCUMENTACION.md` | unit **62** · integ **237** · E2E **58/58** | `SELECT 1`; 503 al fallar (antes 500) e información del pool. El 503 se prueba inyectando un pool que rechaza; el 200, contra la ruta montada |
 | 2026-10-19 | **2.1a** Utilidad de tokens genérica | `backend/src/utils/token.util.js` (nuevo), `backend/src/utils/admin-session-token.util.js`, `DOCUMENTACION.md`, `.gitignore` | unit **62 pass / 0 fail** · integ **237 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | `createTokenUtil` extrae HMAC+pepper. El envoltorio de sesión administrativa conserva sus 2 exports y sus mensajes; los 15 tests del fichero original pasan sin cambios. El ciclo real de sesión administrativa se revalidó en la E2E |
+| 2026-10-19 | **2.1b** Tabla `refresh_tokens` | `backend/migrations/20261019_refresh_tokens.sql` (nuevo), `backend/tests/integration/refresh-tokens-migration.test.js` (nuevo), `DOCUMENTACION.md` | integ 237→**241 pass / 0 fail** | Migración aplicada **dos veces** en `serverhub_test` y `serverhub`. El test la ejecuta dos veces sobre un esquema temporal aislado y valida columnas, `UNIQUE (token_hash)`, FKs con CASCADE/SET NULL e índices |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 
