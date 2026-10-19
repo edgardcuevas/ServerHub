@@ -722,12 +722,22 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     (403 real con cookie y sin token; con token sigue y falla por credenciales; métodos
     seguros y peticiones sin cookies no se bloquean).
 
-- [ ] **2.1e · Validador de entrada de auth**
+- [x] **2.1e · Validador de entrada de auth**
   - **Archivo:** nuevo `backend/src/validators/auth.validator.js`
   - **Qué:** Joi para email, contraseña (mín. 10, mayúscula, minúscula, dígito) y nombre.
     Aplicar en `routes/auth.routes.js`.
   - **Ojo:** **no romper usuarios existentes.** La política aplica solo a registro y a cambio
     de contraseña, no al login.
+  - **Nota:** `validateRegister` se monta **solo** en `/register`, después del rate limit.
+    Nombre 2–80 (con `trim`), correo válido de hasta 254 y contraseña 10–72. El máximo de 72
+    es el límite de bcrypt: lo que pase de ahí se ignora al hashear. Los campos desconocidos
+    se descartan (`stripUnknown`) para no romper clientes que envían de más. Un fallo
+    devuelve **400** con `{ success: false, message }`, el mismo contrato que ya usaba el
+    controlador.
+  - **Validación:** 5 tests unitarios del validador y 4 de integración contra la ruta: la
+    contraseña débil no crea el usuario, el correo inválido da 400, el registro válido sigue
+    dando 201 y un usuario con contraseña corta creada antes de la política **inicia sesión
+    correctamente**.
 
 #### 2.2 · Backend — modificar
 
@@ -948,6 +958,7 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **2.1b** Tabla `refresh_tokens` | `backend/migrations/20261019_refresh_tokens.sql` (nuevo), `backend/tests/integration/refresh-tokens-migration.test.js` (nuevo), `DOCUMENTACION.md` | integ 237→**241 pass / 0 fail** | Migración aplicada **dos veces** en `serverhub_test` y `serverhub`. El test la ejecuta dos veces sobre un esquema temporal aislado y valida columnas, `UNIQUE (token_hash)`, FKs con CASCADE/SET NULL e índices |
 | 2026-10-19 | **2.1c** Servicio de refresh tokens | `backend/src/services/refresh-token.service.js` (nuevo), `backend/src/config/env.js`, `backend/tests/integration/refresh-token.service.test.js` (nuevo), `backend/tests/helpers/database.helper.js`, `backend/tests/unit/config/db-pool.test.js`, `DOCUMENTACION.md` | unit **62 pass / 0 fail** · integ 241→**248 pass / 0 fail** · E2E **58/58** | Emisión, rotación transaccional con `FOR UPDATE`, reutilización revoca la familia, caducidad, aislamiento entre usuarios y revocación idempotente. `REFRESH_TOKEN_PEPPER` validado al arrancar |
 | 2026-10-19 | **2.1d** Middleware CSRF | `backend/src/middlewares/csrf.middleware.js` (nuevo), `backend/src/utils/cookie.util.js` (nuevo), `backend/src/app.js`, `backend/src/config/env.js`, `backend/package.json`, `backend/tests/unit/middlewares/csrf.middleware.test.js` (nuevo), `backend/tests/integration/csrf-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 62→**70 pass / 0 fail** · integ 248→**253 pass / 0 fail** · E2E **58/58** · E2E agente **10/10** · `lint:comments` OK | `cookie-parser` añadido. Double-submit solo cuando hay cookie de sesión, comparación en tiempo constante, 403 fijo. `COOKIE_SAMESITE`/`COOKIE_SECURE` con `none` forzando `Secure` |
+| 2026-10-19 | **2.1e** Validador de registro | `backend/src/validators/auth.validator.js` (nuevo), `backend/src/routes/auth.routes.js`, `backend/tests/unit/validators/auth.validator.test.js` (nuevo), `backend/tests/integration/auth-validator-route.test.js` (nuevo), `DOCUMENTACION.md` | unit 70→**75 pass / 0 fail** · integ 253→**257 pass / 0 fail** · E2E **58/58** · `lint:comments` OK | Joi en `/register` (no en login): nombre 2–80, correo válido y contraseña 10–72 con mayúscula, minúscula y dígito. Verificado que un usuario con contraseña corta anterior a la política sigue entrando |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
 

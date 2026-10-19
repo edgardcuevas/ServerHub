@@ -19,6 +19,12 @@ const {
     profile
 } = require("../controllers/auth.controller");
 
+const {
+    validateRegister
+} = require(
+    "../validators/auth.validator"
+);
+
 const router = express.Router();
 
 /**
@@ -42,6 +48,7 @@ const registerRateLimit =
 router.post(
     "/register",
     registerRateLimit,
+    validateRegister,
     register
 );
 
