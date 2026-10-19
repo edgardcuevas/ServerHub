@@ -22,7 +22,6 @@ function Login() {
       const datos = await login(email, password);
 
       if (datos.success) {
-        localStorage.setItem("token", datos.token);
         navigate("/dashboard", { replace: true });
       } else {
         setError(datos.message || "No se pudo iniciar sesión");
