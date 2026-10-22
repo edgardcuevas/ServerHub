@@ -949,6 +949,11 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
   - **Qué:** `mode: 0o600` en la escritura, y `chmod` correctivo si el fichero ya existía.
   - **Nota:** la escritura usa `mode: 0o600` y después un `chmod` explícito en POSIX, porque
     el modo de `writeFileSync` solo se aplica al crear. En Windows no se aplica `chmod`.
+    **Validado en Ubuntu 24.04 LTS (WSL2):** los dos tests de permisos ya no se omiten; como
+    usuario normal la ruta cae en `~/.serverhub` (directorio `700`, fichero `600`), como root
+    usa `/etc/serverhub` (`700/600`), un fichero previo `0644` se corrige a `0600` y otro
+    usuario recibe `Permission denied`. También se arrancó `node src/index.js` como `shuser`:
+    crea el lock, llega a "Agente operativo" y no falla por `EACCES`.
 
 - [x] **5.2 · Dejar de loguear el token**
   - **Archivo:** `serverhub-agent/src/agente.js:90`
@@ -981,9 +986,13 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     archivos de todo el sistema, así que un usuario sin privilegios o un sandbox de filesystem
     romperían esas operaciones. `--user` permite cambiarlo con una advertencia. El instalador
     exige root, valida Node 18, copia a `/opt/serverhub-agent`, ejecuta `npm ci --omit=dev`,
-    opcionalmente registra el agente y habilita el servicio. Validado con `bash -n` y
-    `--help`; **no hay systemd en este entorno Windows**, así que el arranque real del
-    servicio debe comprobarse en el Linux de destino.
+    opcionalmente registra el agente y habilita el servicio. **Validado en Ubuntu 24.04 LTS
+    (WSL2, systemd 255):** instalación real, `systemctl enable/start/status`, arranque tras
+    reiniciar WSL, parada/arranque controlados y recuperación tras `SIGKILL`
+    (`NRestarts=1`, vuelve a `active`). La prueba destapó que el lock de instancia única
+    quedaba huérfano tras un `kill -9` y bloqueaba el reinicio; ahora `lock.js` comprueba
+    el PID y solo rechaza el arranque si sigue vivo. También crea `src/runtime` si falta,
+    para que el agente arranque desde un clon limpio y no solo desde `/opt`.
 
 - [x] **5.5 · Declarar la versión de Node**
   - **Archivos:** los 3 `package.json` (backend, frontend, serverhub-agent)
@@ -1116,6 +1125,8 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-21 | **6.4** Documentación y limpieza final | `backend/.env.example` (nuevo), `README.md`, `ARCHITECTURE.md`, `DOCUMENTACION.md` | frontend **17 pass / 0 fail** · lint **0/0** · build ✅ · unit **110 pass** · `lint:comments` **OK** | Plantilla de entorno completa, versiones de Linux y Windows, flujos de auth/CSRF/refresh/firma y estado en memoria documentados. Corregidas limitaciones obsoletas: las migraciones y suites ya existen; `JWT_SECRET` no se valida al arrancar, pero sin él falla el login |
 | 2026-10-21 | **6.5** Logger real | `backend/src/utils/logger.js` (nuevo), `backend/src/server.js`, `config/env.js`, los 4 jobs, `controllers/transfer.controller.js`, `controllers/transfer-stream.controller.js`, `services/ssh.service.js`, `services/stream-registry.service.js`, `tests/unit/utils/logger.test.js` (nuevo), `tests/unit/jobs/admin-session-cleanup.job.test.js`, `tests/integration/removed-endpoints.test.js`, `backend/.env.example`, `DOCUMENTACION.md`, `ARCHITECTURE.md` | unit 110→**116 pass / 0 fail** · integ **328 pass / 0 fail** · frontend **17 pass** · lint **0/0** · build ✅ · agente **25 pass** (+2 skip) · `lint:comments` **OK** | JSON por línea con `LOG_LEVEL` (por defecto `info`), errores normalizados y contextos circulares tolerados. `warn`/`error` a stderr. Sin dependencia de `env.js`, por lo que los fallos de configuración también quedan registrados. Arranque real con `node src/server.js` verificado: DB, servidor y limpieza emiten JSON. Test de regresión: solo `logger.js` usa `console` en `backend/src` |
 | 2026-10-21 | **6.3** Tests de auth, servidores, archivos, comandos y frontend | `backend/tests/integration/server.service.test.js` (nuevo), `server-routes.test.js` (nuevo), `file-transfer.service.test.js` (nuevo), `transfer-routes.test.js` (nuevo), `command-routes.test.js` (nuevo), `command.service.test.js`, `auth.service.test.js`, `tests/helpers/database.helper.js`; `frontend/tests/utils/metricLevel.test.js` (nuevo), `tests/utils/techCatalog.test.js` (nuevo), `tests/services/apiClient.test.js` (nuevo), `frontend/package.json`, `frontend/src/config/api.js`, `frontend/src/services/apiClient.js`, `.github/workflows/ci.yml`, `README.md` | integ 282→**328 pass / 0 fail** · frontend **17 pass / 0 fail** · unit **110** · lint **0/0** · build ✅ · actionlint **OK** | 46 pruebas de integración nuevas y 17 de frontend, sin dependencias nuevas. Servidores: CRUD, propiedad, hash, auditoría, métricas, agente y clave. Archivos: ciclo completo y transferencias HTTP (POSIX/Windows). Comandos: agente firmado, lote, cierre y descarga por propietario. Auth: registro sin campos. El helper borra ya `SERVER_CREATED`/`SERVER_DELETED`, que no tienen FK. CI ejecuta `npm test` en el frontend |
+| 2026-10-21 | **5.1 + 5.3** Validación real de permisos en Linux | `serverhub-agent/tests/credentials.service.test.js`, `PLAN_REMEDIACION.md` | agente **34 pass / 0 fail** en Ubuntu 24.04 LTS (WSL2) | Los 2 tests de permisos ya se ejecutan: `~/.serverhub` y `/etc/serverhub` con `700/600`, corrección de `0644` a `0600` y lectura denegada a otro usuario |
+| 2026-10-21 | **5.4** systemd real y lock resistente a SIGKILL | `serverhub-agent/src/utils/lock.js`, `serverhub-agent/tests/lock.test.js` (nuevo), `serverhub-agent/tests/linux-install.test.js`, `PLAN_REMEDIACION.md` | agente **34 pass / 0 fail** (Linux) · **32 pass / 2 skip** (Windows) · systemd real | Instalación en `/opt`, servicio `enabled`, arranque tras reiniciar WSL, `SIGKILL` → `NRestarts=1` y vuelve a `active`. El lock ahora descarta un PID muerto y crea `src/runtime` si falta, en vez de bloquear el reinicio. `bash -n` usa stdin para no depender de la ruta de Git Bash/WSL |
 
 ---
 

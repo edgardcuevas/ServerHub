@@ -250,11 +250,9 @@ test(
         const resultado =
             spawnSync(
                 BASH_DISPONIBLE,
-                [
-                    "-n",
-                    RUTA_INSTALADOR
-                ],
+                ["-n"],
                 {
+                    input: leer(RUTA_INSTALADOR),
                     encoding: "utf8",
                     cwd: os.tmpdir()
                 }
