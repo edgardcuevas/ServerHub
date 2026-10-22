@@ -1,126 +1,112 @@
-const activeTransfers =
-    new Map();
+const {
+    STREAM_REGISTRY_TTL_MS,
+    STREAM_REGISTRY_SWEEP_MS
+} = require("../config/env");
+
+const {
+    createStreamRegistry
+} = require("./stream-registry.service");
+
+/**
+ * La entrada guarda la respuesta del navegador, no el socket del
+ * agente. Al expirar se destruye para no dejar una descarga
+ * colgada esperando a un agente que no volvera.
+ */
+const registry =
+    createStreamRegistry({
+        ttlMs:
+            STREAM_REGISTRY_TTL_MS,
+        sweepIntervalMs:
+            STREAM_REGISTRY_SWEEP_MS,
+        onExpire: ({
+            response
+        }) => {
+
+            if (
+                response &&
+                !response.destroyed &&
+                !response.writableEnded
+            ) {
+
+                response.destroy();
+
+            }
+
+        }
+    });
 
 function registerTransfer(
     transferId,
     response
 ) {
-    if (
-        activeTransfers.has(
-            transferId
-        )
-    ) {
-        return false;
-    }
 
-    activeTransfers.set(
+    return registry.register(
         transferId,
-        {
-            response,
-            timeout: null,
-            streamStarted: false
-        }
+        { response }
     );
 
-    return true;
 }
 
 function getTransferResponse(
     transferId
 ) {
-    const transfer =
-        activeTransfers.get(
-            transferId
-        );
 
-    return transfer
-        ? transfer.response
+    const entry =
+        registry.get(transferId);
+
+    return entry
+        ? entry.response
         : null;
+
 }
 
 function setTransferTimeout(
     transferId,
     timeout
 ) {
-    const transfer =
-        activeTransfers.get(
-            transferId
-        );
 
-    if (!transfer) {
-        return false;
-    }
+    return registry.setEntryTimeout(
+        transferId,
+        timeout
+    );
 
-    transfer.timeout =
-        timeout;
-
-    return true;
 }
 
 function markStreamStarted(
     transferId
 ) {
-    const transfer =
-        activeTransfers.get(
-            transferId
-        );
 
-    if (!transfer) {
-        return false;
-    }
+    return registry.markStarted(
+        transferId,
+        { rejectRestart: false }
+    );
 
-    transfer.streamStarted =
-        true;
-
-    if (transfer.timeout) {
-        clearTimeout(
-            transfer.timeout
-        );
-
-        transfer.timeout =
-            null;
-    }
-
-    return true;
 }
 
 function hasStreamStarted(
     transferId
 ) {
-    const transfer =
-        activeTransfers.get(
-            transferId
-        );
 
-    return Boolean(
-        transfer &&
-        transfer.streamStarted
+    return registry.isStarted(
+        transferId
     );
+
+}
+
+function touchTransfer(
+    transferId
+) {
+
+    return registry.touch(transferId);
+
 }
 
 function removeTransfer(
     transferId
 ) {
-    const transfer =
-        activeTransfers.get(
-            transferId
-        );
 
-    if (!transfer) {
-        return false;
-    }
+    return registry.remove(transferId);
 
-    if (transfer.timeout) {
-        clearTimeout(
-            transfer.timeout
-        );
-    }
-
-    activeTransfers.delete(
-        transferId
-    );
-
-    return true;
 }
 
 module.exports = {
@@ -129,5 +115,7 @@ module.exports = {
     setTransferTimeout,
     markStreamStarted,
     hasStreamStarted,
-    removeTransfer
+    touchTransfer,
+    removeTransfer,
+    registry
 };

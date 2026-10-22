@@ -7,7 +7,7 @@ const logger =
     require("../utils/logger");
 
 const {
-    generarFirma
+    generarFirmaPeticion
 } = require(
     "../utils/signature"
 );
@@ -107,12 +107,15 @@ async function ejecutarYCompletar(
     };
 
     const resultSignature =
-        generarFirma(
-            JSON.stringify(
-                resultPayload
-            ),
-            credentials.agentSecret
-        );
+        generarFirmaPeticion({
+            method: "POST",
+            path:
+                "/api/agent/commands/complete",
+            timestamp:
+                resultPayload.timestamp,
+            nonce: resultPayload.nonce,
+            secret: credentials.agentSecret
+        });
 
     await axios.post(
         `${config.apiUrl}/api/agent/commands/complete`,
@@ -147,10 +150,15 @@ async function consultarComandosBatch() {
         };
 
         const firma =
-            generarFirma(
-                JSON.stringify(payload),
-                credentials.agentSecret
-            );
+            generarFirmaPeticion({
+                method: "POST",
+                path:
+                    "/api/agent/commands/pending-batch",
+                timestamp:
+                    payload.timestamp,
+                nonce: payload.nonce,
+                secret: credentials.agentSecret
+            });
 
         const response =
             await axios.post(

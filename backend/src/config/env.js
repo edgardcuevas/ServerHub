@@ -1,5 +1,7 @@
 require("dotenv").config();
 
+const logger = require("../utils/logger");
+
 /**
  * El pepper se valida aqui, no en la utilidad, para que un
  * backend sin secreto refuse arrancar. server.js ya envuelve
@@ -59,7 +61,7 @@ if (
         process.env.JWT_SECRET
 ) {
 
-    console.error(
+    logger.error(
         "❌ Configuración de sesión administrativa inválida"
     );
 
@@ -80,13 +82,44 @@ if (
         ADMIN_SESSION_PEPPER
 ) {
 
-    console.error(
+    logger.error(
         "❌ Configuración de refresh tokens inválida"
     );
 
     process.exit(1);
 
 }
+
+/**
+ * Modo de autenticacion del agente. `legacy` acepta la firma
+ * antigua mientras se migran los agentes; `strict` solo la
+ * nueva. Un valor desconocido para el arranque: caer en legacy
+ * por un error de tecleo dejaria la firma debil activa sin
+ * avisar.
+ */
+const RAW_AGENT_AUTH_MODE =
+    String(
+        process.env.AGENT_AUTH_MODE ||
+        "legacy"
+    ).toLowerCase();
+
+if (
+    ![
+        "legacy",
+        "strict"
+    ].includes(RAW_AGENT_AUTH_MODE)
+) {
+
+    logger.error(
+        "❌ AGENT_AUTH_MODE inválido: usa legacy o strict"
+    );
+
+    process.exit(1);
+
+}
+
+const AGENT_AUTH_MODE =
+    RAW_AGENT_AUTH_MODE;
 
 /**
  * Numero entero positivo desde el entorno, o el valor por
@@ -136,6 +169,22 @@ module.exports = {
             5000
         ),
 
+    /**
+     * Una transferencia abandonada no vuelve a tocar el registro;
+     * el barrido periodicico la libera al superar este TTL.
+     */
+    STREAM_REGISTRY_TTL_MS:
+        positiveIntFromEnv(
+            process.env.STREAM_REGISTRY_TTL_MS,
+            60 * 60 * 1000
+        ),
+
+    STREAM_REGISTRY_SWEEP_MS:
+        positiveIntFromEnv(
+            process.env.STREAM_REGISTRY_SWEEP_MS,
+            60 * 1000
+        ),
+
     ADMIN_SESSION_TOKEN_PEPPER:
         ADMIN_SESSION_PEPPER,
 
@@ -144,6 +193,8 @@ module.exports = {
 
     COOKIE_SAMESITE,
     COOKIE_SECURE,
+
+    AGENT_AUTH_MODE,
 
     SSH_HOST: process.env.SSH_HOST,
     SSH_PORT: process.env.SSH_PORT,

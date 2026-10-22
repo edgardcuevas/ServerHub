@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import StatusDot from "../ui/StatusDot";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 function formatearRestante(ms) {
   const totalSegundos = Math.max(0, Math.floor(ms / 1000));

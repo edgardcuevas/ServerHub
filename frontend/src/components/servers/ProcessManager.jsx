@@ -4,7 +4,7 @@ import { listProcesses, killProcess } from "../../services/systemService";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import ProcessDetailsModal from "./ProcessDetailsModal";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 function ProcessManager({ serverId, adminToken }) {
 

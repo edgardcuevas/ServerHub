@@ -16,6 +16,18 @@ const {
     "./credentials.service"
 );
 
+const {
+    generarFirmaPeticion
+} = require(
+    "../utils/signature"
+);
+
+const {
+    generarNonce
+} = require(
+    "../utils/nonce"
+);
+
 async function streamDownload(
     transferId,
     filePath
@@ -37,6 +49,23 @@ async function streamDownload(
                 const credentials =
                     loadCredentials();
 
+                const timestamp =
+                    Date.now();
+
+                const nonce =
+                    generarNonce();
+
+                const firma =
+                    generarFirmaPeticion({
+                        method: "POST",
+                        path:
+                            `/api/transfers/stream/${transferId}`,
+                        timestamp,
+                        nonce,
+                        secret:
+                            credentials.agentSecret
+                    });
+
                 const response =
                     await axios.post(
                         `${config.apiUrl}/api/transfers/stream/${transferId}`,
@@ -47,7 +76,16 @@ async function streamDownload(
                                     "application/octet-stream",
 
                                 "X-Agent-Token":
-                                    credentials.agentToken
+                                    credentials.agentToken,
+
+                                "X-Agent-Timestamp":
+                                    String(timestamp),
+
+                                "X-Agent-Nonce":
+                                    nonce,
+
+                                "X-Agent-Signature":
+                                    firma
                             },
                             maxBodyLength:
                                 Infinity,
@@ -106,6 +144,22 @@ async function streamUpload(
         );
     }
 
+    const timestamp =
+        Date.now();
+
+    const nonce =
+        generarNonce();
+
+    const firma =
+        generarFirmaPeticion({
+            method: "POST",
+            path:
+                `/api/transfers/upload-stream/${transferId}`,
+            timestamp,
+            nonce,
+            secret: credentials.agentSecret
+        });
+
     const response =
         await axios.post(
             `${config.apiUrl}/api/transfers/upload-stream/${transferId}`,
@@ -114,6 +168,15 @@ async function streamUpload(
                 headers: {
                     "X-Agent-Token":
                         credentials.agentToken,
+
+                    "X-Agent-Timestamp":
+                        String(timestamp),
+
+                    "X-Agent-Nonce":
+                        nonce,
+
+                    "X-Agent-Signature":
+                        firma,
 
                     "Accept":
                         "application/octet-stream"

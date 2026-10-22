@@ -9,7 +9,7 @@ import {
 import AppShell from "../components/layout/AppShell";
 import Button from "../components/ui/Button";
 import StatusDot from "../components/ui/StatusDot";
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
 import FileManager from "../components/servers/FileManager";
 import ServiceManager from "../components/servers/ServiceManager";
 import ProcessManager from "../components/servers/ProcessManager";

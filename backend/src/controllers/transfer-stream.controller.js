@@ -8,6 +8,7 @@ const pipelineAsync = promisify(
 const {
     getTransferResponse,
     markStreamStarted,
+    touchTransfer,
     removeTransfer
 } = require(
     "../services/transfer-stream-registry.service"
@@ -21,6 +22,8 @@ const {
 } = require(
     "../services/file-transfer.service"
 );
+
+const logger = require("../utils/logger");
 
 async function receiveStream(
     req,
@@ -121,6 +124,15 @@ if (!streamMarked) {
             transferId
         );
 
+        /*
+         * Cada bloque recibido aplaza la expiracion: un stream
+         * vivo no se trata como abandonado.
+         */
+        req.on(
+            "data",
+            () => touchTransfer(transferId)
+        );
+
         await pipelineAsync(
             req,
             browserResponse
@@ -153,9 +165,12 @@ if (!streamMarked) {
                 error.message
             );
         } catch (databaseError) {
-            console.error(
-                "No se pudo marcar la transferencia como fallida:",
-                databaseError.message
+            logger.error(
+                "No se pudo marcar la transferencia como fallida",
+                {
+                    error:
+                        databaseError.message
+                }
             );
         }
 

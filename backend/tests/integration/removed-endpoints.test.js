@@ -71,8 +71,7 @@ const ARCHIVOS_BORRADOS = [
     "services/docker.service.js",
     "services/monitor.service.js",
     "services/upload.service.js",
-    "utils/helpers.js",
-    "utils/logger.js"
+    "utils/helpers.js"
 ];
 
 before(async () => {
@@ -355,7 +354,7 @@ test(
 );
 
 test(
-    "los nueve ficheros vacios siguen borrados",
+    "los ocho ficheros vacios siguen borrados",
     () => {
 
         for (

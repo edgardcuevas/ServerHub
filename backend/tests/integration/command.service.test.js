@@ -50,7 +50,9 @@ const {
 
 const {
     getPendingCommands,
-    createCommand
+    getPendingCommand,
+    createCommand,
+    completeCommand
 } = require(
     "../../src/services/command.service"
 );
@@ -622,6 +624,210 @@ test(
         assert.equal(
             lectura.rows[0].status,
             "IN_PROGRESS"
+        );
+
+    }
+);
+
+test(
+    "createCommand guarda el comando PENDING con payload vacio por defecto",
+    async () => {
+
+        const agentId =
+            await agentIdUnico();
+
+        const comando =
+            await createCommand(
+                agentId,
+                "PING"
+            );
+
+        assert.equal(
+            Number(comando.agent_id),
+            agentId
+        );
+
+        assert.equal(
+            comando.command_type,
+            "PING"
+        );
+
+        assert.deepEqual(
+            comando.payload,
+            {}
+        );
+
+        assert.equal(
+            comando.status,
+            "PENDING"
+        );
+
+        assert.equal(
+            comando.executed_at,
+            null
+        );
+
+        const conPayload =
+            await createCommand(
+                agentId,
+                "FILE_BROWSER",
+                {
+                    path:
+                        "/var/log"
+                }
+            );
+
+        assert.deepEqual(
+            conPayload.payload,
+            {
+                path:
+                    "/var/log"
+            }
+        );
+
+    }
+);
+
+test(
+    "getPendingCommand toma solo el primero y lo deja IN_PROGRESS",
+    async () => {
+
+        const agentId =
+            await agentIdUnico();
+
+        const ids =
+            await crearPendientes(
+                agentId,
+                3
+            );
+
+        const primero =
+            await getPendingCommand(
+                agentId
+            );
+
+        assert.equal(
+            primero.id,
+            ids[0]
+        );
+
+        assert.equal(
+            primero.status,
+            "IN_PROGRESS"
+        );
+
+        const segundo =
+            await getPendingCommand(
+                agentId
+            );
+
+        assert.equal(
+            segundo.id,
+            ids[1]
+        );
+
+        assert.equal(
+            await contarPorEstado(
+                agentId,
+                "PENDING"
+            ),
+            1
+        );
+
+        await getPendingCommand(
+            agentId
+        );
+
+        const vacio =
+            await getPendingCommand(
+                agentId
+            );
+
+        assert.equal(
+            vacio,
+            null
+        );
+
+    }
+);
+
+test(
+    "completeCommand guarda resultado, estado y fecha",
+    async () => {
+
+        const agentId =
+            await agentIdUnico();
+
+        const [id] =
+            await crearPendientes(
+                agentId,
+                1
+            );
+
+        const completado =
+            await completeCommand(
+                id,
+                {
+                    ok:
+                        true
+                }
+            );
+
+        assert.equal(
+            completado.status,
+            "COMPLETED"
+        );
+
+        assert.deepEqual(
+            completado.result,
+            {
+                ok:
+                    true
+            }
+        );
+
+        assert.ok(
+            completado.executed_at
+        );
+
+        const [otroId] =
+            await crearPendientes(
+                agentId,
+                1
+            );
+
+        const fallido =
+            await completeCommand(
+                otroId,
+                {
+                    message:
+                        "no se pudo"
+                },
+                "FAILED"
+            );
+
+        assert.equal(
+            fallido.status,
+            "FAILED"
+        );
+
+        assert.deepEqual(
+            fallido.result,
+            {
+                message:
+                    "no se pudo"
+            }
+        );
+
+        const inexistente =
+            await completeCommand(
+                999999999,
+                {}
+            );
+
+        assert.equal(
+            inexistente,
+            undefined
         );
 
     }

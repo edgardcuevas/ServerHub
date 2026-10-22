@@ -3,7 +3,7 @@ const axios = require("axios");
 
 const config = require("../config/config.json");
 const logger = require("../utils/logger");
-const { generarFirma } = require("../utils/signature");
+const { generarFirmaPeticion } = require("../utils/signature");
 const { generarNonce } = require("../utils/nonce");
 const {
     loadCredentials,
@@ -20,10 +20,13 @@ async function renovarToken() {
         nonce: generarNonce()
     };
 
-    const firma = generarFirma(
-        JSON.stringify(payload),
-        credentials.agentSecret
-    );
+    const firma = generarFirmaPeticion({
+        method: "POST",
+        path: "/api/agent/refresh-token",
+        timestamp: payload.timestamp,
+        nonce: payload.nonce,
+        secret: credentials.agentSecret
+    });
 
     logger.info(
     "🔄 Iniciando renovación de token..."

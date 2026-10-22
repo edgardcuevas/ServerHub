@@ -1,0 +1,21 @@
+[Unit]
+Description=ServerHub Agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# El agente administra servicios y archivos de todo el sistema.
+# El usuario por defecto es root y no se restringe el filesystem.
+User=@SERVICE_USER@
+Group=@SERVICE_GROUP@
+WorkingDirectory=@INSTALL_DIR@
+Environment=NODE_ENV=production
+Environment=SERVERHUB_CREDENTIALS_PATH=@STATE_DIR@/credentials.json
+ExecStart=@NODE_BIN@ @INSTALL_DIR@/src/index.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

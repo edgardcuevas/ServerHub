@@ -1,5 +1,7 @@
 const cron = require("node-cron");
 
+const logger = require("../utils/logger");
+
 const {
     evaluateMetricAlerts
 } = require(
@@ -31,7 +33,7 @@ async function runMetricAlerts(
 
     if (isRunning) {
 
-        console.log(SKIP_MESSAGE);
+        logger.info(SKIP_MESSAGE);
 
         return {
             skipped: true,
@@ -60,7 +62,7 @@ async function runMetricAlerts(
 
     } catch (error) {
 
-        console.error(ERROR_MESSAGE);
+        logger.error(ERROR_MESSAGE);
 
         return {
             skipped: false,

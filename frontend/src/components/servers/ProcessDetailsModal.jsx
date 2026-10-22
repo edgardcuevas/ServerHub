@@ -5,7 +5,7 @@ import { restartService } from "../../services/serviceService";
 import { detectarTecnologia } from "../../utils/techCatalog";
 import Button from "../ui/Button";
 import TechIcon from "../ui/TechIcon";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 function formatearBytes(bytes) {
   const valor = Number(bytes) || 0;
@@ -69,50 +69,59 @@ function ProcessDetailsModal({ serverId, adminToken, proceso, onClose, onCambio 
   const showToast = useToast();
   const tech = detectarTecnologia(proceso.name, "Proceso");
 
+  // La carga inicial vive dentro del efecto para no encadenar renders al montar.
   useEffect(() => {
-    cargarDetalle();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    let cancelado = false;
 
-  async function cargarDetalle() {
+    async function cargarDetalle() {
+      let fallo = null;
 
-    setLoading(true);
-    setError("");
+      try {
 
-    try {
+        const [datosDetalles, datosClasificacion, datosArbol] = await Promise.all([
+          getProcessDetails(adminToken, serverId, proceso.pid),
+          classifyProcess(adminToken, serverId, proceso.pid),
+          getProcessTree(adminToken, serverId)
+        ]);
 
-      const [datosDetalles, datosClasificacion, datosArbol] = await Promise.all([
-        getProcessDetails(adminToken, serverId, proceso.pid),
-        classifyProcess(adminToken, serverId, proceso.pid),
-        getProcessTree(adminToken, serverId)
-      ]);
+        if (!datosDetalles.success) throw new Error(datosDetalles.message || "No se pudieron obtener los detalles");
+        if (!datosClasificacion.success) throw new Error(datosClasificacion.message || "No se pudo clasificar el proceso");
+        if (!datosArbol.success) throw new Error(datosArbol.message || "No se pudo obtener el árbol de procesos");
 
-      if (!datosDetalles.success) throw new Error(datosDetalles.message || "No se pudieron obtener los detalles");
-      if (!datosClasificacion.success) throw new Error(datosClasificacion.message || "No se pudo clasificar el proceso");
-      if (!datosArbol.success) throw new Error(datosArbol.message || "No se pudo obtener el árbol de procesos");
+        const [resultadoDetalles, resultadoClasificacion, resultadoArbol] = await Promise.all([
+          waitForCommand(adminToken, serverId, datosDetalles.command.id),
+          waitForCommand(adminToken, serverId, datosClasificacion.command.id),
+          waitForCommand(adminToken, serverId, datosArbol.command.id)
+        ]);
 
-      const [resultadoDetalles, resultadoClasificacion, resultadoArbol] = await Promise.all([
-        waitForCommand(adminToken, serverId, datosDetalles.command.id),
-        waitForCommand(adminToken, serverId, datosClasificacion.command.id),
-        waitForCommand(adminToken, serverId, datosArbol.command.id)
-      ]);
+        if (cancelado) return;
 
-      setDetalles(resultadoDetalles);
-      setClasificacion(resultadoClasificacion);
-      setSubProcesos(buscarNodo(resultadoArbol.roots, proceso.pid)?.children || []);
+        setDetalles(resultadoDetalles);
+        setClasificacion(resultadoClasificacion);
+        setSubProcesos(buscarNodo(resultadoArbol.roots, proceso.pid)?.children || []);
 
-    } catch (err) {
+      } catch (err) {
 
-      console.error(err);
-      setError(err.message || "No se pudo cargar el detalle del proceso");
+        fallo = err;
 
-    } finally {
+      } finally {
 
-      setLoading(false);
+        if (!cancelado) setLoading(false);
 
+      }
+
+      if (fallo && !cancelado) {
+        console.error(fallo);
+        setError(fallo.message || "No se pudo cargar el detalle del proceso");
+      }
     }
 
-  }
+    cargarDetalle();
+
+    return () => {
+      cancelado = true;
+    };
+  }, [adminToken, serverId, proceso.pid]);
 
   async function matarProceso() {
 

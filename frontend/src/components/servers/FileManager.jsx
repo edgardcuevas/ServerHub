@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   browseFiles,
   clearStoredPath,
@@ -23,9 +23,19 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import PromptDialog from "../ui/PromptDialog";
 import NewFileDialog from "../ui/NewFileDialog";
 import EditFileDialog from "../ui/EditFileDialog";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 const LIMITE_EDICION_BYTES = 2 * 1024 * 1024;
+
+async function listarCarpeta(adminToken, serverId, path) {
+  const datos = await browseFiles(adminToken, serverId, path);
+
+  if (!datos.success) {
+    throw new Error(datos.message || "No se pudo listar la carpeta");
+  }
+
+  return waitForCommand(adminToken, serverId, datos.command.id);
+}
 
 function separadorDe(ruta) {
   return ruta && ruta.includes("\\") ? "\\" : "/";
@@ -93,9 +103,7 @@ function FileManager({ serverId, adminToken }) {
   const currentPath = pathStack[pathStack.length - 1];
   const requestIdRef = useRef(0);
 
-  async function cargar(path, opciones = {}) {
-
-  const { esRestauracion = false } = opciones;
+  const cargar = useCallback(async (path) => {
 
   const idPeticion = ++requestIdRef.current;
 
@@ -104,14 +112,7 @@ function FileManager({ serverId, adminToken }) {
 
   try {
 
-    const datos = await browseFiles(adminToken, serverId, path);
-
-    if (!datos.success) {
-      throw new Error(datos.message || "No se pudo listar la carpeta");
-    }
-
-    const command = datos.command;
-    const resultado = await waitForCommand(adminToken, serverId, command.id);
+    const resultado = await listarCarpeta(adminToken, serverId, path);
 
     if (idPeticion !== requestIdRef.current) return;
 
@@ -127,13 +128,6 @@ function FileManager({ serverId, adminToken }) {
 
     console.error(err);
 
-    if (esRestauracion) {
-      clearStoredPath(serverId);
-      setPathStack([]);
-      cargar(undefined);
-      return;
-    }
-
     setError(err.message || "No se pudo listar la carpeta");
 
   } finally {
@@ -144,21 +138,58 @@ function FileManager({ serverId, adminToken }) {
 
   }
 
-}
+}, [adminToken, serverId]);
 
+  // La restauración de la carpeta vive dentro del efecto para no encadenar
+  // renders al montar el componente.
   useEffect(() => {
+    let cancelado = false;
 
-    const guardada = getStoredPath(serverId);
+    async function cargarInicial() {
+      const guardada = getStoredPath(serverId);
+      const ruta = guardada && guardada.length > 0 ? guardada[guardada.length - 1] : undefined;
+      const idPeticion = ++requestIdRef.current;
+      let fallo = null;
 
-    if (guardada && guardada.length > 0) {
-      setPathStack(guardada);
-      cargar(guardada[guardada.length - 1], { esRestauracion: true });
-    } else {
-      cargar(undefined);
+      try {
+
+        const resultado = await listarCarpeta(adminToken, serverId, ruta);
+
+        if (cancelado || idPeticion !== requestIdRef.current) return;
+
+        setItems(resultado.items || []);
+        setPathStack(ruta ? guardada : [resultado.path]);
+
+      } catch (err) {
+
+        fallo = err;
+
+      } finally {
+
+        if (!cancelado && idPeticion === requestIdRef.current) setLoading(false);
+
+      }
+
+      if (!fallo || cancelado) return;
+
+      console.error(fallo);
+
+      if (ruta) {
+        clearStoredPath(serverId);
+        setPathStack([]);
+        cargar(undefined);
+        return;
+      }
+
+      setError(fallo.message || "No se pudo listar la carpeta");
     }
 
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    cargarInicial();
+
+    return () => {
+      cancelado = true;
+    };
+  }, [adminToken, serverId, cargar]);
 
   useEffect(() => {
 

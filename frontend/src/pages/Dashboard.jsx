@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getDashboard } from "../services/dashboardService";
 import AppShell from "../components/layout/AppShell";
-import { levelClass } from "../components/dashboard/StatCard";
+import { levelClass } from "../utils/metricLevel";
 import FleetRing from "../components/dashboard/FleetRing";
 import Skeleton from "../components/ui/Skeleton";
 import Servers from "./Servers";

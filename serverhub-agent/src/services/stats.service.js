@@ -3,7 +3,7 @@ const si = require("systeminformation");
 
 const config = require("../config/config.json");
 const logger = require("../utils/logger");
-const { generarFirma } =
+const { generarFirmaPeticion } =
     require("../utils/signature");
 
 const {
@@ -67,10 +67,13 @@ async function enviarMetricas() {
     nonce: generarNonce()
 };
 
-const firma = generarFirma(
-    JSON.stringify(payload),
-    credentials.agentSecret
-);
+const firma = generarFirmaPeticion({
+    method: "POST",
+    path: "/api/agent/stats",
+    timestamp: payload.timestamp,
+    nonce: payload.nonce,
+    secret: credentials.agentSecret
+});
 
 await axios.post(
     `${config.apiUrl}/api/agent/stats`,

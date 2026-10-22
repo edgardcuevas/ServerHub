@@ -1,5 +1,7 @@
 const { Client } = require("ssh2");
 
+const logger = require("../utils/logger");
+
 function ejecutarComando(config, comando) {
     return new Promise((resolve, reject) => {
 
@@ -22,7 +24,9 @@ function ejecutarComando(config, comando) {
                     });
 
                     stream.stderr.on("data", (data) => {
-                        console.error(data.toString());
+                        logger.error(
+                            data.toString().trim()
+                        );
                     });
 
                     stream.on("close", () => {

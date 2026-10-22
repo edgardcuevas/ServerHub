@@ -166,6 +166,19 @@ async function capturandoConsola(
 
 }
 
+/**
+ * El logger escribe una linea JSON por evento. Las pruebas
+ * comparan el mensaje, no los metadatos variables de cada
+ * linea.
+ */
+function mensajesDe(registros) {
+
+    return registros.map(
+        linea => JSON.parse(linea).message
+    );
+
+}
+
 let job = null;
 
 /**
@@ -388,7 +401,7 @@ test(
         );
 
         assert.deepEqual(
-            registros.log,
+            mensajesDe(registros.log),
             ["Sesiones administrativas " +
              "expiradas eliminadas: 5"]
         );
@@ -449,7 +462,7 @@ test(
         );
 
         assert.deepEqual(
-            registros.log,
+            mensajesDe(registros.log),
             [
                 "Sesiones administrativas " +
                     "expiradas eliminadas: 0",
@@ -541,7 +554,7 @@ test(
         );
 
         assert.deepEqual(
-            registros.log,
+            mensajesDe(registros.log),
             ["Limpieza de sesiones " +
              "administrativas omitida: " +
              "ejecución anterior activa"]
@@ -644,7 +657,7 @@ test(
         );
 
         assert.deepEqual(
-            registros.error,
+            mensajesDe(registros.error),
             ["Error limpiando sesiones " +
              "administrativas expiradas"]
         );
@@ -1016,7 +1029,7 @@ test(
             );
 
             assert.deepEqual(
-                registros.error,
+                mensajesDe(registros.error),
                 ["Error limpiando sesiones " +
                  "administrativas expiradas"]
             );

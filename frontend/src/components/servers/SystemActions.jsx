@@ -3,7 +3,7 @@ import { waitForCommand } from "../../services/fileService";
 import { rebootServer } from "../../services/systemService";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 function SystemActions({ serverId, adminToken }) {
 

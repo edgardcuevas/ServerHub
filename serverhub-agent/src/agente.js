@@ -42,6 +42,31 @@ const {
     "./services/command-poll.service"
 );
 
+function enmascararToken(token) {
+
+    if (
+        typeof token !== "string" ||
+        token.length === 0
+    ) {
+
+        return "";
+
+    }
+
+    if (token.length <= 8) {
+
+        return "****";
+
+    }
+
+    return (
+        token.slice(0, 4) +
+        "****" +
+        token.slice(-4)
+    );
+
+}
+
 async function iniciarAgente() {
 
     try {
@@ -57,7 +82,7 @@ async function iniciarAgente() {
         );
         migrateFromConfig(config);
         const credentials =
-    loadCredentials();
+            loadCredentials();
 
         const sistema =
             obtenerInformacionSistema(
@@ -87,7 +112,7 @@ async function iniciarAgente() {
             );
 
             logger.info(
-                `🔑 Token: ${credentials.agentToken}`
+                `🔑 Token: ${enmascararToken(credentials.agentToken)}`
             );
 
             await enviarInformacionSistema();
@@ -158,12 +183,8 @@ async function iniciarAgente() {
         );
 
         logger.info(
-    JSON.stringify(
-        resultado,
-        null,
-        2
-    )
-);
+            `   id: ${resultado.agentId}`
+        );
 
         await enviarInformacionSistema();
 
@@ -203,5 +224,6 @@ async function iniciarAgente() {
 }
 
 module.exports = {
-    iniciarAgente
+    iniciarAgente,
+    enmascararToken
 };

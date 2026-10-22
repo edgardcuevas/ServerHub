@@ -45,6 +45,7 @@ const http = require("node:http");
 let BASE = "";
 let fallos = 0;
 let pruebas = 0;
+let sesion = null;
 
 function comprobar(
     nombre,
@@ -86,6 +87,19 @@ async function call(
         cabeceras["X-Admin-Session"] = adminToken;
     }
 
+    if (sesion) {
+
+        cabeceras.Cookie =
+            `sh_at=${sesion.token}; ` +
+            `sh_csrf=${sesion.csrfToken}`;
+
+        if (metodo !== "GET") {
+            cabeceras["X-CSRF-Token"] =
+                sesion.csrfToken;
+        }
+
+    }
+
     const r = await fetch(`${BASE}${ruta}`, {
         method: metodo,
         headers: cabeceras,
@@ -104,7 +118,28 @@ async function call(
         datos = { _crudo: texto.slice(0, 150) };
     }
 
-    return { status: r.status, body: datos };
+    const cookies = {};
+
+    for (
+        const linea of
+        r.headers.getSetCookie()
+    ) {
+
+        const [par] = linea.split(";");
+        const corte = par.indexOf("=");
+
+        if (corte > 0) {
+            cookies[par.slice(0, corte)] =
+                par.slice(corte + 1);
+        }
+
+    }
+
+    return {
+        status: r.status,
+        body: datos,
+        cookies
+    };
 }
 
 /**
@@ -193,7 +228,30 @@ async function esperarA(
         }
     );
 
-    const token = login.body.token;
+    const token =
+        login.cookies?.sh_at;
+
+    const csrfToken =
+        login.body.csrfToken;
+
+    sesion = {
+        token,
+        csrfToken
+    };
+
+    comprobar(
+        "login deja el access token en una cookie",
+        typeof token === "string" &&
+        token.length > 20,
+        `${login.status} ${JSON.stringify(login.body)}`
+    );
+
+    comprobar(
+        "login devuelve el token CSRF",
+        typeof csrfToken === "string" &&
+        csrfToken.length === 64,
+        `${login.status}`
+    );
 
     const servidor = await call(
         "POST", "/api/server",

@@ -5,7 +5,17 @@ import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import ServiceDetailsModal from "./ServiceDetailsModal";
 import StatusDot from "../ui/StatusDot";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
+
+async function obtenerServicios(adminToken, serverId) {
+  const datos = await listServices(adminToken, serverId);
+
+  if (!datos.success) throw new Error(datos.message || "No se pudo listar los servicios");
+
+  const resultado = await waitForCommand(adminToken, serverId, datos.command.id);
+
+  return resultado.services || [];
+}
 
 function estaActivo(service) {
   if (service.active) {
@@ -35,13 +45,7 @@ function ServiceManager({ serverId, adminToken }) {
 
     try {
 
-      const datos = await listServices(adminToken, serverId);
-
-      if (!datos.success) throw new Error(datos.message || "No se pudo listar los servicios");
-
-      const resultado = await waitForCommand(adminToken, serverId, datos.command.id);
-
-      setServices(resultado.services || []);
+      setServices(await obtenerServicios(adminToken, serverId));
 
     } catch (err) {
 
@@ -56,10 +60,41 @@ function ServiceManager({ serverId, adminToken }) {
 
   }
 
+  // La carga inicial vive dentro del efecto para no encadenar renders al montar.
   useEffect(() => {
-    cargar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    let cancelado = false;
+
+    async function cargarInicial() {
+      let fallo = null;
+
+      try {
+
+        const lista = await obtenerServicios(adminToken, serverId);
+
+        if (!cancelado) setServices(lista);
+
+      } catch (err) {
+
+        fallo = err;
+
+      } finally {
+
+        if (!cancelado) setLoading(false);
+
+      }
+
+      if (fallo && !cancelado) {
+        console.error(fallo);
+        setError(fallo.message || "No se pudo listar los servicios");
+      }
+    }
+
+    cargarInicial();
+
+    return () => {
+      cancelado = true;
+    };
+  }, [adminToken, serverId]);
 
   async function ejecutarAccion(serviceName, accion) {
 

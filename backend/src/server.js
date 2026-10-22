@@ -1,6 +1,7 @@
 const app = require("./app");
 const { PORT } = require("./config/env");
 const pool = require("./config/db");
+const logger = require("./utils/logger");
 const {
     startMetricsCleanupJob
 } = require(
@@ -30,7 +31,7 @@ async function startServer() {
         // Verificar conexión con PostgreSQL
         await pool.query("SELECT NOW()");
 
-        console.log("✅ Base de datos conectada");
+        logger.info("✅ Base de datos conectada");
         startMetricsCleanupJob();
         startAgentOfflineJob();
         startAdminSessionCleanupJob();
@@ -38,12 +39,14 @@ async function startServer() {
 
         // Iniciar servidor Express
         app.listen(PORT, () => {
-            console.log(`🚀 Servidor iniciado en http://localhost:${PORT}`);
+            logger.info(`🚀 Servidor iniciado en http://localhost:${PORT}`);
         });
 
     } catch (error) {
-        console.error("❌ Error conectando a PostgreSQL");
-        console.error(error);
+        logger.error(
+            "❌ Error conectando a PostgreSQL",
+            error
+        );
 
         process.exit(1);
     }

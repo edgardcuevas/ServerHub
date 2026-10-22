@@ -300,9 +300,15 @@ pruebaDeJob(
             "startup"
         );
 
-        assert.equal(
-            resultado.deletedCount,
-            3
+        /**
+         * deletedCount es global: la limpieza tambien borra
+         * sesiones antiguas de otras pruebas o de ejecuciones
+         * anteriores. Lo que debe cumplirse es que esten las
+         * tres de este escenario y que hayan desaparecido.
+         */
+        assert.ok(
+            resultado.deletedCount >= 3,
+            "debe borrar al menos las 3 sesiones de la prueba"
         );
 
         assert.equal(

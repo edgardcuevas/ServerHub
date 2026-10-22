@@ -8,12 +8,12 @@ El sistema esta compuesto por un frontend React/Vite, una API REST Express, Post
 
 ## 2. Funcionalidades actuales
 
-- Registro, login y consulta del perfil de usuarios.
+- Registro, login, refresh rotatorio, logout y consulta del perfil de usuarios.
 - CRUD de servidores y verificacion de la contrasena administrativa.
 - Generacion y listado de claves temporales para registrar agentes.
 - Registro de agentes, heartbeat, informacion del sistema, metricas y renovacion de tokens.
 - Dashboard agregado, estado de agentes y alertas activas o historicas.
-- Sesiones administrativas de 15 minutos.
+- Sesiones administrativas de 15 minutos, renovables hasta un maximo absoluto de 2 horas.
 - Inicio, detencion y reinicio de servicios remotos.
 - Exploracion, descarga, subida, creacion de carpetas, renombrado, eliminacion y movimiento de archivos.
 - Ejecucion de comandos mediante una cola consultada por el agente.
@@ -36,7 +36,7 @@ flowchart TD
 5. El agente envia heartbeat y metricas cada 10 segundos.
 6. El frontend consulta el dashboard cada 20 segundos y el detalle de servidor cada 15 segundos.
 
-El backend comprueba la conexion a PostgreSQL antes de iniciar. Ejecuta una tarea de deteccion de agentes offline cada 5 minutos, una evaluacion de umbrales de CPU, RAM y disco cada 5 minutos y una limpieza diaria de metricas con mas de 90 dias, programada a las 03:00.
+El backend comprueba la conexion a PostgreSQL antes de iniciar. Ejecuta una tarea de deteccion de agentes offline cada 5 minutos, una evaluacion de umbrales de CPU, RAM y disco cada 5 minutos, una limpieza de sesiones administrativas caducadas cada 15 minutos y una limpieza diaria de metricas con mas de 90 dias, programada a las 03:00.
 
 ## 4. Tecnologias
 
@@ -65,7 +65,7 @@ ServerHub/
 │       ├── middlewares/     # JWT, agente, sesiones y validacion
 │       ├── routes/          # Rutas de la API
 │       ├── services/        # Logica de negocio y acceso a datos
-│       ├── utils/           # Nonces y utilidades
+│       ├── utils/           # Logger, nonces y utilidades
 │       └── validators/      # Esquemas Joi
 ├── frontend/
 │   └── src/
@@ -107,7 +107,7 @@ npm install
 npm run dev
 ```
 
-Scripts disponibles: `dev`, `build`, `preview` y `lint`.
+Scripts disponibles: `dev`, `build`, `preview`, `lint` y `test`.
 
 ### Agente
 
@@ -117,7 +117,28 @@ npm install
 node src/index.js SHUB-XXXX-XXXX
 ```
 
-La clave se genera desde `POST /api/registration-keys` y se utiliza una sola vez. El agente soporta Windows y sistemas Unix. Su script `test` es el placeholder del `package.json` y termina con error; backend y frontend no definen scripts de pruebas.
+La clave se genera desde `POST /api/registration-keys` y se utiliza una sola vez. El agente requiere Node.js 18 o superior y soporta Windows y sistemas Unix. Sus pruebas se ejecutan con `npm test`; la validacion contra el backend real, con `npm run test:e2e`.
+
+En Linux puede instalarse como servicio systemd:
+
+```bash
+sudo bash ./scripts/install.sh \
+  --api-url http://servidor:3000 \
+  --registration-key SHUB-XXXX-XXXX
+```
+
+El instalador copia el agente a `/opt/serverhub-agent`, escribe las credenciales en `/var/lib/serverhub/credentials.json` y habilita `serverhub-agent.service`. Por defecto el servicio corre como `root`, porque administra servicios y archivos de todo el sistema; `--user` permite cambiarlo, con la advertencia de que esas operaciones pueden fallar. `--api-url` ajusta `apiUrl` en la configuración instalada; sin esa opción, edítalo antes de registrar. Sin clave de registro deja el servicio instalado y muestra los pasos para registrar el agente.
+
+#### Versiones de Linux soportadas
+
+El instalador systemd y el agente requieren Linux con `systemd`, `bash` y Node.js 18 o superior. El soporte declarado es:
+
+- Ubuntu 20.04 LTS o superior.
+- Debian 11 o superior.
+- RHEL 9, CentOS Stream 9, Rocky Linux 9 y AlmaLinux 9 o superior.
+- Fedora 38 o superior.
+
+Otras distribuciones con `systemd` pueden funcionar, pero no se consideran soportadas ni se validan en CI. En Windows el agente se ejecuta como proceso normal sobre Windows 10/11 o Windows Server 2016 o superior; no usa systemd y no incluye instalador de servicio.
 
 `docker-compose.yml` esta vacio; no configura PostgreSQL, backend ni frontend.
 
@@ -125,29 +146,42 @@ La clave se genera desde `POST /api/registration-keys` y se utiliza una sola vez
 
 ### Backend: `.env`
 
+Copia `backend/.env.example` a `backend/.env` y cambia los valores de ejemplo. El backend no arranca si faltan `ADMIN_SESSION_TOKEN_PEPPER` o `REFRESH_TOKEN_PEPPER`, si no son cadenas de al menos 64 caracteres hexadecimales o si coinciden entre si o con `JWT_SECRET`. `JWT_SECRET` no se valida al arrancar, pero sin el el login no puede firmar el access token.
+
 | Variable | Uso | Valor por defecto |
 |---|---|---|
 | `PORT` | Puerto HTTP | `3000` |
+| `NODE_ENV` | `development` o `production`; afecta a HSTS y a `Secure` | Sin valor |
+| `LOG_LEVEL` | Nivel minimo de los logs: `error`, `warn`, `info` o `debug` | `info` |
+| `FRONTEND_URL` | Origen permitido por CORS con credenciales | `http://localhost:5173` |
 | `DB_HOST` | Host PostgreSQL | Sin valor en codigo |
 | `DB_PORT` | Puerto PostgreSQL | Sin valor en codigo |
 | `DB_NAME` | Base de datos | Sin valor en codigo |
 | `DB_USER` | Usuario PostgreSQL | Sin valor en codigo |
 | `DB_PASSWORD` | Contrasena PostgreSQL | Sin valor en codigo |
+| `DATABASE_URL_TEST` | Opcional, solo pruebas de integracion: base exclusiva cuyo nombre contenga `test` | Sin valor |
 | `DB_POOL_MAX` | Clientes maximos del pool | `10` |
 | `DB_POOL_IDLE_TIMEOUT_MS` | Tiempo maximo de un cliente inactivo | `10000` |
 | `DB_POOL_CONNECTION_TIMEOUT_MS` | Espera maxima para obtener conexion | `5000` |
+| `STREAM_REGISTRY_TTL_MS` | Vida maxima de una transferencia abandonada | `3600000` |
+| `STREAM_REGISTRY_SWEEP_MS` | Frecuencia del barrido de transferencias caducadas | `60000` |
 | `DASHBOARD_WINDOW_HOURS` | Ventana del promedio del dashboard | `1` |
 | `JWT_SECRET` | Firma de JWT | Sin valor en codigo |
 | `ADMIN_SESSION_TOKEN_PEPPER` | Pepper HMAC de los tokens de sesion administrativa (64 hex, obligatorio, distinto de `JWT_SECRET`) | Sin valor en codigo |
 | `REFRESH_TOKEN_PEPPER` | Pepper HMAC de los refresh tokens (64 hex, obligatorio, distinto de `JWT_SECRET` y del anterior) | Sin valor en codigo |
 | `COOKIE_SAMESITE` | `SameSite` de las cookies de sesion: `lax`, `strict` o `none` | `lax` |
 | `COOKIE_SECURE` | Marca `Secure` en las cookies. `none` la fuerza | `true` en produccion |
+| `AGENT_AUTH_MODE` | `legacy` acepta la firma antigua del agente; `strict` solo la nueva | `legacy` |
 | `SSH_HOST` | Configuracion SSH disponible | Sin valor en codigo |
 | `SSH_PORT` | Configuracion SSH disponible | Sin valor en codigo |
 | `SSH_USER` | Configuracion SSH disponible | Sin valor en codigo |
 | `SSH_PASSWORD` | Configuracion SSH disponible | Sin valor en codigo |
 
 El codigo carga estas variables con `dotenv`. Las variables SSH existen en la configuracion, pero las operaciones remotas actuales se ejecutan a traves del agente.
+
+### Registro del backend
+
+`backend/src/utils/logger.js` escribe un evento JSON por linea. Cada entrada tiene `timestamp`, `level`, `message` y, si se proporciona, `context`. Los niveles `info` y `debug` van a stdout; `warn` y `error` van a stderr para que el recolector de errores los separe. `LOG_LEVEL` filtra los niveles inferiores y un valor desconocido cae en `info`, de modo que un error de tecleo no silencia el arranque.
 
 ### Frontend: `.env.local`
 
@@ -166,9 +200,23 @@ El codigo carga estas variables con `dotenv`. Las variables SSH existen en la co
 | `statsIntervalMs` | Intervalo de metricas | `10000` |
 | `version` | Version reportada | `1.0.0` |
 
+### Agente: variables de entorno y credenciales
+
+| Variable | Uso | Valor por defecto |
+|---|---|---|
+| `SERVERHUB_CREDENTIALS_PATH` | Ruta explicita del JSON de credenciales | Sin valor |
+
+Sin esa variable, el agente resuelve la ruta en este orden:
+
+1. Linux: `/etc/serverhub/credentials.json` si el usuario puede escribir en `/etc/serverhub`.
+2. Linux: `~/.serverhub/credentials.json` en caso contrario.
+3. Windows: `%ProgramData%\ServerHub\credentials.json`.
+
+El fichero se escribe con modo `0600` y, si ya existia con permisos mas abiertos, se corrige con `chmod`. La unidad systemd fija `SERVERHUB_CREDENTIALS_PATH=/var/lib/serverhub/credentials.json`. El servicio corre como `root` por defecto, porque el agente administra servicios y archivos de todo el sistema; `--user` permite cambiarlo, con la advertencia de que esas operaciones pueden fallar.
+
 ## 8. Datos y reglas de negocio
 
-El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`, `agents`, `server_metrics`, `alerts`, `admin_sessions`, `refresh_tokens`, `agent_commands` y `audit_logs`.
+El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`, `agents`, `server_metrics`, `alerts`, `admin_sessions`, `refresh_tokens`, `file_transfers`, `agent_commands` y `audit_logs`.
 
 - Un usuario es propietario de sus servidores.
 - Una clave de registro vence en 24 horas y se marca como usada al registrar el agente.
@@ -321,17 +369,51 @@ cabeceras siguen mandandose**: desactivar estas dos no desactiva las demas.
 Las peticiones autenticadas del agente incluyen:
 
 - `X-Agent-Token`.
-- `X-Agent-Signature`, una firma HMAC-SHA256 del cuerpo.
+- `X-Agent-Signature`, un HMAC-SHA256 de `método\nruta\ntimestamp\nnonce`.
 - `timestamp`, validado en una ventana de 30 segundos.
-- `nonce`, retenido en memoria durante 30 segundos para evitar replay.
+- `nonce`, consumido una sola vez. La implementacion por defecto vive en memoria
+  (`utils/nonce-store.js`) con TTL de 30 segundos; la interfaz `consume` permite
+  sustituirla por un almacen compartido sin tocar la autenticacion.
+
+La firma cubre el método y la ruta, así que una petición válida no se puede
+reutilizar en otro endpoint. Los streams de archivos no tienen cuerpo útil: envían
+`timestamp` y `nonce` en `X-Agent-Timestamp` y `X-Agent-Nonce`, y el backend aplica
+la misma validación. Además, las dos rutas de stream comprueban que el agente
+pertenece al servidor de la transferencia antes de mover un byte.
+
+El modo se controla con `AGENT_AUTH_MODE`. En `legacy` se sigue aceptando la firma
+antigua (solo cuerpo) para migrar agentes sin downtime; en `strict` solo vale la
+nueva. El orden de despliegue es: backend en `legacy`, migrar los agentes y después
+activar `strict`.
 
 El backend compara la firma de forma segura y aplica limites de frecuencia por agente.
 
+### Estado en memoria e intercambiabilidad
+
+El backend guarda hoy tres cosas en memoria: los nonces usados, las descargas
+activas y las subidas activas. Las tres estan detras de una interfaz para poder
+sustituirlas cuando haya varias replicas:
+
+- **Nonces:** `utils/nonce-store.js` expone `consume`, que devuelve `true` solo la
+  primera vez. Una implementacion distribuida puede hacer un `SET NX` sin cambiar
+  al llamador.
+- **Streams:** `services/stream-registry.service.js` concentra la mecanica comun.
+  Los dos registries (`transfer-stream` y `upload-stream`) son envoltorios que
+  conservan su contrato anterior.
+- **Abandono:** una transferencia sin actividad caduca pasado
+  `STREAM_REGISTRY_TTL_MS` (1 hora por defecto). Cada `STREAM_REGISTRY_SWEEP_MS`
+  se liberan las caducadas y se destruyen las conexiones asociadas. Un stream
+  activo aplaza la expiracion con cada bloque recibido.
+
+Los jobs de agentes offline y limpieza de metricas tienen ahora una guarda de
+no-solapamiento, igual que el de umbrales y el de sesiones administrativas. La
+guarda protege una instancia; con varias replicas cada una ejecutaria su pasada.
+
 ### Sesion administrativa
 
-El usuario verifica la contrasena administrativa del servidor y crea una sesion de 15 minutos. Las operaciones remotas envian su token en `X-Admin-Session`. El middleware valida usuario, servidor, token y expiracion; el logout elimina la sesion.
+El usuario verifica la contrasena administrativa del servidor y crea una sesion de 15 minutos. Las operaciones remotas envian su token en `X-Admin-Session`. El middleware valida usuario, servidor, token y expiracion; el logout elimina la sesion. `POST /api/server/:id/admin-session/refresh` renueva la caducidad sin rotar el token, hasta el limite absoluto de 2 horas desde su creacion.
 
-El token nunca se guarda en claro: se almacena su HMAC-SHA256 con un pepper propio (`ADMIN_SESSION_TOKEN_PEPPER`). Esa utilidad vive en `backend/src/utils/token.util.js` y es generica, de modo que los refresh tokens (Fase 2) reutilizan la misma logica probada con su propio pepper y sus propios mensajes.
+El token nunca se guarda en claro: se almacena su HMAC-SHA256 con un pepper propio (`ADMIN_SESSION_TOKEN_PEPPER`). Esa utilidad vive en `backend/src/utils/token.util.js` y es generica, de modo que los refresh tokens reutilizan la misma logica probada con su propio pepper y sus propios mensajes.
 
 ## 10. API y endpoints
 
@@ -343,14 +425,14 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 |---|---|---|
 | GET | `/api/health` | Publico |
 | GET | `/api/server/health` | Publico |
-
-`/api/health` ejecuta `SELECT 1` y responde 503 si la base no responde; incluye el estado del pool (`total`, `idle`, `waiting`).
 | POST | `/api/auth/register` | Publico |
 | POST | `/api/auth/login` | Publico |
 | POST | `/api/auth/refresh` | Cookie `sh_rt` + CSRF |
 | POST | `/api/auth/logout` | Cookie `sh_rt` + CSRF |
 | GET | `/api/auth/csrf` | Publico |
 | GET | `/api/auth/profile` | Cookie `sh_at` o JWT |
+
+`/api/health` ejecuta `SELECT 1` y responde 503 si la base no responde; incluye el estado del pool (`total`, `idle`, `waiting`).
 
 ### Servidores y dashboard
 
@@ -392,27 +474,46 @@ Ambas rutas de alertas devuelven 100 elementos por defecto (maximo 200) y un `ne
 |---|---|---|
 | POST | `/api/server/:id/admin-session` | JWT |
 | POST | `/api/server/:id/admin-session/logout` | JWT |
+| POST | `/api/server/:id/admin-session/refresh` | JWT + sesion administrativa |
+| GET | `/api/server/:id/services` | JWT + sesion administrativa |
+| POST | `/api/server/:id/services/details` | JWT + sesion administrativa |
 | POST | `/api/server/:id/services/start` | JWT + sesion administrativa |
 | POST | `/api/server/:id/services/stop` | JWT + sesion administrativa |
 | POST | `/api/server/:id/services/restart` | JWT + sesion administrativa |
+| GET | `/api/server/:id/processes` | JWT + sesion administrativa |
+| GET | `/api/server/:id/processes/tree` | JWT + sesion administrativa |
+| POST | `/api/server/:id/processes/details` | JWT + sesion administrativa |
+| POST | `/api/server/:id/processes/classify` | JWT + sesion administrativa |
+| POST | `/api/server/:id/processes/start` | JWT + sesion administrativa |
+| POST | `/api/server/:id/processes/kill` | JWT + sesion administrativa |
 | POST | `/api/server/:id/files/browse` | JWT + sesion administrativa |
+| POST | `/api/server/:id/files/search` | JWT + sesion administrativa |
 | POST | `/api/server/:id/files/download` | JWT + sesion administrativa |
 | POST | `/api/server/:id/files/upload` | JWT + sesion administrativa |
 | POST | `/api/server/:id/files/create-folder` | JWT + sesion administrativa |
 | POST | `/api/server/:id/files/rename` | JWT + sesion administrativa |
 | POST | `/api/server/:id/files/delete` | JWT + sesion administrativa |
 | POST | `/api/server/:id/files/move` | JWT + sesion administrativa |
+| POST | `/api/server/:id/system/reboot` | JWT + sesion administrativa |
+| GET | `/api/server/:id/technologies/discovery` | JWT + sesion administrativa |
+| GET | `/api/server/:id/commands/:commandId` | JWT + sesion administrativa |
+| POST | `/api/transfers/:id/download` | JWT + sesion administrativa |
+| GET | `/api/transfers/download/:transferId` | JWT + sesion administrativa de la transferencia |
+| POST | `/api/transfers/:id/upload` | JWT + sesion administrativa |
+| PUT | `/api/transfers/upload/:transferId` | JWT + sesion administrativa de la transferencia |
+| POST | `/api/transfers/stream/:transferId` | Agente firmado (descarga por stream) |
+| POST | `/api/transfers/upload-stream/:transferId` | Agente firmado (subida por stream) |
 
 ### Cola de comandos del agente
 
 | Metodo | Ruta | Acceso |
 |---|---|---|
-| POST | `/api/agent/commands/create` | La ruta no aplica middleware en el codigo actual |
-| POST | `/api/agent/commands/pending` | Agente |
-| POST | `/api/agent/commands/complete` | Agente |
-| GET | `/api/agent/commands/download/:id` | La ruta no aplica middleware en el codigo actual |
+| POST | `/api/agent/commands/pending` | Agente firmado |
+| POST | `/api/agent/commands/pending-batch` | Agente firmado |
+| POST | `/api/agent/commands/complete` | Agente firmado |
+| GET | `/api/agent/commands/download/:id` | JWT y propiedad del servidor |
 
-Los tipos implementados son `PING`, `LIST_PROCESSES`, `LIST_SERVICES`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE` y `MOVE_FILE`.
+Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM` y `UPLOAD_STREAM`.
 
 ## 11. Interfaz frontend
 
@@ -431,8 +532,8 @@ La sesion no se guarda en `localStorage`. `frontend/src/services/apiClient.js` c
 
 ## 12. Limitaciones conocidas
 
-- No hay migraciones, esquema SQL ni datos iniciales en el repositorio.
+- No hay un esquema base completo ni datos iniciales en el repositorio. `backend/migrations/` solo contiene migraciones de cambios concretos y se aplican a mano.
 - `docker-compose.yml` esta vacio.
-- No existe una suite de pruebas configurada.
+- Las pruebas de integracion del backend requieren una base PostgreSQL dedicada configurada en `DATABASE_URL_TEST`.
 - El frontend no expone en sus rutas actuales todas las operaciones de archivos, servicios y comandos disponibles en la API.
 - La configuracion SSH y algunos servicios auxiliares existen en el backend, pero el flujo remoto implementado se realiza mediante el agente.

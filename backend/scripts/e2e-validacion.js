@@ -150,8 +150,8 @@ function callAgenteSinFirma(
 
 /**
  * Firma una peticion del agente igual que lo hace el agente
- * real: HMAC-SHA256 del cuerpo, con X-Agent-Token y
- * X-Agent-Signature, mas timestamp y nonce.
+ * real: HMAC-SHA256 de metodo, ruta, timestamp y nonce, con
+ * X-Agent-Token y X-Agent-Signature.
  */
 function callAgente(
     ruta,
@@ -170,7 +170,14 @@ function callAgente(
 
     const firma = crypto
         .createHmac("sha256", agentSecret)
-        .update(texto)
+        .update(
+            [
+                "POST",
+                ruta,
+                payload.timestamp,
+                payload.nonce
+            ].join("\n")
+        )
         .digest("hex");
 
     return fetch(`${BASE}${ruta}`, {
@@ -194,6 +201,118 @@ function callAgente(
 
         return { status: r.status, body: d };
     });
+
+}
+
+/**
+ * Firma y envia un stream del agente. El cuerpo es binario, asi
+ * que timestamp y nonce van en cabeceras.
+ */
+function callAgenteStream(
+    ruta,
+    agentToken,
+    agentSecret,
+    body
+) {
+
+    const timestamp = Date.now();
+    const nonce = crypto
+        .randomBytes(16)
+        .toString("hex");
+
+    const firma = crypto
+        .createHmac("sha256", agentSecret)
+        .update(
+            [
+                "POST",
+                ruta,
+                timestamp,
+                nonce
+            ].join("\n")
+        )
+        .digest("hex");
+
+    return fetch(`${BASE}${ruta}`, {
+        method: "POST",
+        headers: {
+            "Content-Type":
+                "application/octet-stream",
+            "X-Agent-Token": agentToken,
+            "X-Agent-Timestamp":
+                String(timestamp),
+            "X-Agent-Nonce": nonce,
+            "X-Agent-Signature": firma
+        },
+        body
+    });
+
+}
+
+async function esperarComando(
+    agentToken,
+    agentSecret,
+    tipo
+) {
+
+    for (
+        let intento = 0;
+        intento < 50;
+        intento += 1
+    ) {
+
+        const pendientes =
+            await callAgente(
+                "/api/agent/commands/pending-batch",
+                agentToken,
+                agentSecret
+            );
+
+        const comando =
+            (pendientes.body.commands ?? [])
+                .find(
+                    c =>
+                        c.command_type ===
+                        tipo
+                );
+
+        if (comando) {
+            return comando;
+        }
+
+        await new Promise(
+            resolver =>
+                setTimeout(resolver, 50)
+        );
+
+    }
+
+    return null;
+
+}
+
+function conLimite(
+    promesa,
+    etiqueta,
+    ms = 10000
+) {
+
+    return Promise.race([
+        promesa,
+        new Promise(
+            (_, rechazar) => {
+
+                setTimeout(
+                    () => rechazar(
+                        new Error(
+                            `timeout: ${etiqueta}`
+                        )
+                    ),
+                    ms
+                );
+
+            }
+        )
+    ]);
 
 }
 
@@ -470,6 +589,50 @@ function comprobar(
     comprobar(
         "firma HMAC invalida da 401",
         hbMalaFirma.status === 401
+    );
+
+    const payloadCruzado = {
+        cpu: 10,
+        ram: 10,
+        disk: 10,
+        timestamp: Date.now(),
+        nonce: crypto
+            .randomBytes(16)
+            .toString("hex")
+    };
+
+    const firmaCruzada = crypto
+        .createHmac("sha256", agentSecret)
+        .update(
+            [
+                "POST",
+                "/api/agent/heartbeat",
+                payloadCruzado.timestamp,
+                payloadCruzado.nonce
+            ].join("\n")
+        )
+        .digest("hex");
+
+    const statsCruzadas = await fetch(
+        `${BASE}/api/agent/stats`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Agent-Token": agentToken,
+                "X-Agent-Signature":
+                    firmaCruzada
+            },
+            body: JSON.stringify(
+                payloadCruzado
+            )
+        }
+    );
+
+    comprobar(
+        "una firma de otra ruta da 401",
+        statsCruzadas.status === 401,
+        `${statsCruzadas.status}`
     );
 
     console.log("\n[5] Ciclo de una orden remota (consulta reescrita)");
@@ -961,7 +1124,253 @@ function comprobar(
         )
     );
 
-    console.log("\n[13] Cookies, CSRF, refresh y logout");
+    console.log("\n[13] Transferencias por stream con los registros reales");
+
+    const rutaDescarga =
+        `/api/transfers/${serverId}/download`;
+
+    const descargaCreada = await call(
+        "POST", rutaDescarga,
+        {
+            token,
+            adminToken,
+            cuerpo: {
+                filePath: "/tmp/e2e-descarga.txt"
+            }
+        }
+    );
+
+    comprobar(
+        "crear descarga 201",
+        descargaCreada.status === 201 &&
+        typeof descargaCreada.body.transferId ===
+            "string",
+        `${descargaCreada.status} ${JSON.stringify(descargaCreada.body)}`
+    );
+
+    const transferDescarga =
+        descargaCreada.body.transferId;
+
+    const promesaDescarga =
+        conLimite(
+            fetch(
+                `${BASE}/api/transfers/download/${transferDescarga}`,
+                {
+                    headers: {
+                        Cookie:
+                            `sh_at=${token}`,
+                        "X-Admin-Session":
+                            adminToken
+                    }
+                }
+            ),
+            "descarga al navegador"
+        );
+
+    const comandoDescarga =
+        await esperarComando(
+            agentToken,
+            agentSecret,
+            "DOWNLOAD_STREAM"
+        );
+
+    comprobar(
+        "el agente recibe DOWNLOAD_STREAM",
+        comandoDescarga !== null,
+        "no llego la orden"
+    );
+
+    const contenidoDescarga =
+        Buffer.from(
+            `descarga-${sufijo}`
+        );
+
+    const streamDescarga =
+        await conLimite(
+            callAgenteStream(
+                `/api/transfers/stream/${transferDescarga}`,
+                agentToken,
+                agentSecret,
+                contenidoDescarga
+            ),
+            "stream de descarga"
+        );
+
+    comprobar(
+        "el agente envia el stream 200",
+        streamDescarga.status === 200,
+        `${streamDescarga.status}`
+    );
+
+    const respuestaDescarga =
+        await promesaDescarga;
+
+    const bytesDescarga =
+        Buffer.from(
+            await respuestaDescarga.arrayBuffer()
+        );
+
+    comprobar(
+        "el navegador recibe el archivo completo",
+        respuestaDescarga.status === 200 &&
+        bytesDescarga.equals(
+            contenidoDescarga
+        ),
+        `${respuestaDescarga.status} ${bytesDescarga.length}/${contenidoDescarga.length}`
+    );
+
+    const completarDescarga =
+        comandoDescarga
+            ? await callAgente(
+                "/api/agent/commands/complete",
+                agentToken,
+                agentSecret,
+                {
+                    commandId:
+                        comandoDescarga.id,
+                    status: "COMPLETED",
+                    result: {
+                        bytesRead:
+                            contenidoDescarga.length
+                    }
+                }
+            )
+            : { status: 0 };
+
+    comprobar(
+        "el agente completa la descarga",
+        completarDescarga.status === 200,
+        `${completarDescarga.status}`
+    );
+
+    const rutaSubida =
+        `/api/transfers/${serverId}/upload`;
+
+    const subidaCreada = await call(
+        "POST", rutaSubida,
+        {
+            token,
+            adminToken,
+            cuerpo: {
+                filePath: "/tmp/e2e-subida.txt"
+            }
+        }
+    );
+
+    comprobar(
+        "crear subida 201",
+        subidaCreada.status === 201 &&
+        typeof subidaCreada.body.transferId ===
+            "string",
+        `${subidaCreada.status} ${JSON.stringify(subidaCreada.body)}`
+    );
+
+    const transferSubida =
+        subidaCreada.body.transferId;
+
+    const contenidoSubida =
+        Buffer.from(
+            `subida-${sufijo}`
+        );
+
+    const promesaSubida =
+        conLimite(
+            fetch(
+                `${BASE}/api/transfers/upload/${transferSubida}`,
+                {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type":
+                            "application/octet-stream",
+                        Cookie:
+                            `sh_at=${token}; sh_csrf=${csrfToken}`,
+                        "X-CSRF-Token":
+                            csrfToken,
+                        "X-Admin-Session":
+                            adminToken
+                    },
+                    body: contenidoSubida
+                }
+            ),
+            "subida desde el navegador"
+        );
+
+    const comandoSubida =
+        await esperarComando(
+            agentToken,
+            agentSecret,
+            "UPLOAD_STREAM"
+        );
+
+    comprobar(
+        "el agente recibe UPLOAD_STREAM",
+        comandoSubida !== null,
+        "no llego la orden"
+    );
+
+    const streamSubida =
+        await conLimite(
+            callAgenteStream(
+                `/api/transfers/upload-stream/${transferSubida}`,
+                agentToken,
+                agentSecret
+            ),
+            "stream de subida"
+        );
+
+    const bytesSubida =
+        Buffer.from(
+            await streamSubida.arrayBuffer()
+        );
+
+    comprobar(
+        "el agente recibe el archivo completo",
+        streamSubida.status === 200 &&
+        bytesSubida.equals(
+            contenidoSubida
+        ),
+        `${streamSubida.status} ${bytesSubida.length}/${contenidoSubida.length}`
+    );
+
+    const completarSubida =
+        comandoSubida
+            ? await callAgente(
+                "/api/agent/commands/complete",
+                agentToken,
+                agentSecret,
+                {
+                    commandId:
+                        comandoSubida.id,
+                    status: "COMPLETED",
+                    result: {
+                        bytesWritten:
+                            contenidoSubida.length
+                    }
+                }
+            )
+            : { status: 0 };
+
+    comprobar(
+        "el agente completa la subida",
+        completarSubida.status === 200,
+        `${completarSubida.status} ${JSON.stringify(completarSubida.body).slice(0, 120)}`
+    );
+
+    const respuestaSubida =
+        await promesaSubida;
+
+    const cuerpoSubida =
+        await respuestaSubida.json();
+
+    comprobar(
+        "el navegador recibe la confirmacion",
+        respuestaSubida.status === 200 &&
+        cuerpoSubida.bytesWritten ===
+            contenidoSubida.length,
+        `${respuestaSubida.status} ${JSON.stringify(cuerpoSubida).slice(0, 120)}`
+    );
+
+    console.log("\n[14] Cookies, CSRF, refresh y logout");
 
     const perfilCookie = await call(
         "GET", "/api/auth/profile",

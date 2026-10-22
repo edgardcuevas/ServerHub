@@ -3,7 +3,7 @@ import { createServer } from "../../services/serverService";
 import { createRegistrationKey } from "../../services/registrationKeyService";
 import Field from "../ui/Field";
 import Button from "../ui/Button";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 function AddServerModal({ onClose, onCreated }) {
   const [name, setName] = useState("");

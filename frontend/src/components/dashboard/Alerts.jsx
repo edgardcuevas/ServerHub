@@ -23,46 +23,52 @@ function Alerts() {
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
-  async function cargar(incluirResueltas) {
+  useEffect(() => {
+    let cancelado = false;
 
-    setLoading(true);
+    // React recomienda que la carga inicial viva dentro del efecto, así no se
+    // encadenan renders al montar el componente.
+    async function consultar() {
 
-    try {
+      try {
 
-      const [alertsDatos, serversDatos] = await Promise.all([
-        incluirResueltas ? getAlerts() : getActiveAlerts(),
-        getServers()
-      ]);
+        const [alertsDatos, serversDatos] = await Promise.all([
+          showResolved ? getAlerts() : getActiveAlerts(),
+          getServers()
+        ]);
 
-      if (alertsDatos.success) setAlerts(alertsDatos.alerts || []);
+        if (cancelado) return;
 
-      if (serversDatos.success) {
-        const mapa = {};
-        for (const server of serversDatos.servers || []) {
-          mapa[server.id] = server.name;
+        if (alertsDatos.success) setAlerts(alertsDatos.alerts || []);
+
+        if (serversDatos.success) {
+          const mapa = {};
+          for (const server of serversDatos.servers || []) {
+            mapa[server.id] = server.name;
+          }
+          setServers(mapa);
         }
-        setServers(mapa);
+
+      } catch (error) {
+
+        if (!cancelado) console.error(error);
+
+      } finally {
+
+        if (!cancelado) setLoading(false);
+
       }
-
-    } catch (error) {
-
-      console.error(error);
-
-    } finally {
-
-      setLoading(false);
 
     }
 
-  }
+    consultar();
 
-    useEffect(() => {
-    cargar(showResolved);
+    const intervalo = setInterval(consultar, 20000);
 
-    const intervalo = setInterval(() => cargar(showResolved), 20000);
-
-    return () => clearInterval(intervalo);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      cancelado = true;
+      clearInterval(intervalo);
+    };
   }, [showResolved]);
 
   return (
@@ -76,7 +82,10 @@ function Alerts() {
         <Button
           variant="ghost"
           className="sh-btn--sm"
-          onClick={() => setShowResolved((v) => !v)}
+          onClick={() => {
+            setLoading(true);
+            setShowResolved((v) => !v);
+          }}
         >
           {showResolved ? "Ver solo activas" : "Ver historial"}
         </Button>

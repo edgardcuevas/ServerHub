@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  # Valores de prueba: env.js exige peppers válidos al cargarse.
+  JWT_SECRET: ci-only-jwt-secret
+  ADMIN_SESSION_TOKEN_PEPPER: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  REFRESH_TOKEN_PEPPER: "2c7e4a9f1b6d8035af27c9e4b1d08a635e2b7f9a1c4d8e306b5a7c9e2f1d4a60"
+
+jobs:
+  backend-unit:
+    name: Backend (unit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Tests unitarios
+        run: npm run test:unit
+
+  frontend:
+    name: Frontend (lint + test + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  agent:
+    name: Agente (unit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: serverhub-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: serverhub-agent/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Tests del agente
+        run: npm test
+
+  backend-integration:
+    name: Backend (integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: backend-unit
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Debe apuntar a una base exclusiva de pruebas cuyo nombre
+      # contenga "test" y que ya tenga el esquema aplicado.
+      DATABASE_URL_TEST: ${{ secrets.DATABASE_URL_TEST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar la base de pruebas
+        if: env.DATABASE_URL_TEST == ''
+        run: |
+          echo "DATABASE_URL_TEST no configurado: se omiten las pruebas de integración." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        if: env.DATABASE_URL_TEST != ''
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Instalar dependencias
+        if: env.DATABASE_URL_TEST != ''
+        run: npm ci
+      - name: Tests de integración
+        if: env.DATABASE_URL_TEST != ''
+        # Serial: varias pruebas comparten la base y ejecutan
+        # limpiezas globales que no deben solaparse.
+        run: npm run test:integration:ci

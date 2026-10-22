@@ -101,6 +101,17 @@ const REGISTRATION_KEY_EVENTS = [
 ];
 
 /**
+ * Eventos que emite server.service al crear y borrar un
+ * servidor. Llevan serverId y userId en details, pero no
+ * tienen clave foranea: si la limpieza no los borra, cada
+ * prueba de servidores deja filas huerfanas en audit_logs.
+ */
+const SERVER_LIFECYCLE_EVENTS = [
+    "SERVER_CREATED",
+    "SERVER_DELETED"
+];
+
+/**
  * Evento que se identifica por agentId. agent.service
  * .refreshToken lo emite con details { agentId, expiresAt }
  * y sin serverId, de modo que la limpieza por servidor no
@@ -928,6 +939,21 @@ async function cleanupTestData(
         if (
             serverIds.length > 0
         ) {
+
+            await client.query(
+                `
+                DELETE FROM audit_logs
+                WHERE event_type = ANY($1::text[])
+                AND details->>'serverId' = ANY($2::text[])
+                `,
+                [
+                    SERVER_LIFECYCLE_EVENTS,
+                    serverIds.map(
+                        value =>
+                            String(value)
+                    )
+                ]
+            );
 
             await client.query(
                 `

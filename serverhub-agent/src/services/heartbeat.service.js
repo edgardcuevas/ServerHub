@@ -1,7 +1,9 @@
 const axios = require("axios");
 const config = require("../config/config.json");
 const logger = require("../utils/logger");
-const { generarFirma } = require("../utils/signature");
+const {
+    generarFirmaPeticion
+} = require("../utils/signature");
 const {
     generarNonce
 } = require(
@@ -30,10 +32,13 @@ async function enviarHeartbeat() {
             nonce: generarNonce()
         };
 
-        const firma = generarFirma(
-            JSON.stringify(payload),
-            credentials.agentSecret
-        );
+        const firma = generarFirmaPeticion({
+            method: "POST",
+            path: "/api/agent/heartbeat",
+            timestamp: payload.timestamp,
+            nonce: payload.nonce,
+            secret: credentials.agentSecret
+        });
 
         await axios.post(
             `${config.apiUrl}/api/agent/heartbeat`,

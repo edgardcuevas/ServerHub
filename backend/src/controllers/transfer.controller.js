@@ -26,6 +26,8 @@ const serverService =
         "../services/server.service"
     );
 
+const logger = require("../utils/logger");
+
 
     const {
     registerUpload,
@@ -165,9 +167,12 @@ res.setHeader(
                             "El agente no inició el stream dentro del tiempo permitido"
                         );
                     } catch (databaseError) {
-                        console.error(
-                            "No se pudo marcar la transferencia como fallida:",
-                            databaseError.message
+                        logger.error(
+                            "No se pudo marcar la transferencia como fallida",
+                            {
+                                error:
+                                    databaseError.message
+                            }
                         );
                     }
 
@@ -247,9 +252,12 @@ res.setHeader(
                 error.message
             );
         } catch (databaseError) {
-            console.error(
-                "No se pudo marcar la transferencia como fallida:",
-                databaseError.message
+            logger.error(
+                "No se pudo marcar la transferencia como fallida",
+                {
+                    error:
+                        databaseError.message
+                }
             );
         }
 

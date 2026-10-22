@@ -7,12 +7,14 @@ const {
 const {
     getUploadRequest,
     removeUpload,
-    markUploadStarted
+    markUploadStarted,
+    touchUpload
 } = require(
     "../services/upload-stream-registry.service"
 );
 
 const {
+    getTransfer,
     startTransfer
 } = require(
     "../services/file-transfer.service"
@@ -27,6 +29,34 @@ async function receiveUploadStream(
     } = req.params;
 
     try {
+        const transfer =
+            await getTransfer(
+                transferId
+            );
+
+        if (!transfer) {
+            return res.status(404).json({
+                success: false,
+                message:
+                    "Transferencia no encontrada"
+            });
+        }
+
+        if (
+            String(
+                transfer.server_id
+            ) !==
+            String(
+                req.agent.server_id
+            )
+        ) {
+            return res.status(403).json({
+                success: false,
+                message:
+                    "El agente no pertenece a esta transferencia"
+            });
+        }
+
         const uploadRequest =
             getUploadRequest(
                 transferId
@@ -82,6 +112,12 @@ res.status(200);
         res.setHeader(
             "Cache-Control",
             "no-store"
+        );
+
+        /* Un stream activo no debe expirar por TTL. */
+        uploadRequest.on(
+            "data",
+            () => touchUpload(transferId)
         );
 
         await pipeline(

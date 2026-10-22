@@ -6,7 +6,12 @@ import EditServerModal from "../components/servers/EditServerModal";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import Button from "../components/ui/Button";
 import Skeleton from "../components/ui/Skeleton";
-import { useToast } from "../components/ui/Toast";
+import { useToast } from "../components/ui/toastContext";
+
+async function obtenerServidores() {
+  const datos = await getServers();
+  return datos.servers || [];
+}
 
 function Servers() {
 
@@ -23,9 +28,7 @@ function Servers() {
 
     try {
 
-      const datos = await getServers();
-
-      setServers(datos.servers || []);
+      setServers(await obtenerServidores());
 
     } catch (error) {
 
@@ -39,10 +42,35 @@ function Servers() {
 
   }
 
+  // La carga inicial vive dentro del efecto para no encadenar renders al montar.
   useEffect(() => {
+    let cancelado = false;
 
-    cargarServidores();
+    async function cargarInicial() {
 
+      try {
+
+        const lista = await obtenerServidores();
+
+        if (!cancelado) setServers(lista);
+
+      } catch (error) {
+
+        if (!cancelado) console.error(error);
+
+      } finally {
+
+        if (!cancelado) setLoading(false);
+
+      }
+
+    }
+
+    cargarInicial();
+
+    return () => {
+      cancelado = true;
+    };
   }, []);
 
   async function confirmarEliminar(password) {

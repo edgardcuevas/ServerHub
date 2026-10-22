@@ -4,7 +4,7 @@ import { getServiceDetails, startService, stopService, restartService } from "..
 import { detectarTecnologia } from "../../utils/techCatalog";
 import Button from "../ui/Button";
 import TechIcon from "../ui/TechIcon";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 function ServiceDetailsModal({ serverId, adminToken, service, onClose, onCambio }) {
 

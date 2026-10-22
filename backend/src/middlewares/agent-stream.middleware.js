@@ -1,5 +1,19 @@
-const pool = require("../config/db");
+const {
+    AGENT_AUTH_MODE
+} = require("../config/env");
 
+const {
+    authenticateAgentRequest
+} = require(
+    "../services/agent-auth.service"
+);
+
+/**
+ * Los streams no llevan cuerpo, asi que la firma se calcula
+ * con metodo, ruta, timestamp y nonce. Durante el rollout, un
+ * agente antiguo que solo manda su token se acepta en legacy;
+ * en strict eso es 401.
+ */
 async function authenticateAgentStream(
     req,
     res,
@@ -8,52 +22,42 @@ async function authenticateAgentStream(
 
     try {
 
-        const agentToken =
-            req.header("X-Agent-Token");
+        const modoLegacy =
+            AGENT_AUTH_MODE === "legacy";
 
-        if (!agentToken) {
-
-            return res.status(401).json({
-                success: false,
-                message:
-                    "Agent token requerido"
-            });
-
-        }
-
-        const result =
-            await pool.query(
-                `
-                SELECT *
-                FROM agents
-                WHERE agent_token = $1
-                `,
-                [agentToken]
+        const resultado =
+            await authenticateAgentRequest(
+                req,
+                {
+                    firmaObligatoria:
+                        !modoLegacy,
+                    permitirSoloToken:
+                        modoLegacy
+                }
             );
 
-        const agent =
-            result.rows[0];
+        if (!resultado.ok) {
 
-        if (!agent) {
-
-            return res.status(401).json({
-                success: false,
-                message:
-                    "Agent token inválido"
-            });
+            return res
+                .status(resultado.status)
+                .json({
+                    success: false,
+                    message:
+                        resultado.message
+                });
 
         }
 
-        req.agent = agent;
+        req.agent = resultado.agent;
 
         next();
 
     } catch (error) {
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message:
-                error.message
+                "Error validando agente"
         });
 
     }

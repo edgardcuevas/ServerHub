@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { updateServer } from "../../services/serverService";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 import Field from "../ui/Field";
 import Button from "../ui/Button";
 

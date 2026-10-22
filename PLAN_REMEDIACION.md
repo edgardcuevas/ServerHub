@@ -213,7 +213,7 @@ Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
 | Backend unit | `npm run test:unit` | **44 pass / 0 fail** (verde) |
 | Backend integ. | `npm run test:integration` | pass (verde) — requiere BD de pruebas |
 | Frontend build | `npm run build` | verde |
-| Frontend lint | `npm run lint` | no empeorar los 7 errores hasta Fase 6 |
+| Frontend lint | `npm run lint` | 0 errores / 0 warnings (desde 6.1) |
 
 ### 3.4 Baseline de lint (rompe hoy, se arregla en Fase 6)
 
@@ -247,21 +247,25 @@ Anota los resultados en la tabla de la sección 3.4 antes de empezar la Fase 0.
 > La base de datos de pruebas **sí está disponible** (`DATABASE_URL_TEST` en `backend/.env`),
 > así que los tests de integración se ejecutan de verdad y son parte del criterio 1.
 
-**Estado actual tras la Fase 2.2b y el cierre del frontend de la Fase 2** (2026-10-19):
+**Estado actual tras la Fase 5** (2026-10-19):
 
 | Nivel | Antes | Ahora |
 |---|---|---|
-| Backend unit | 44 | **75** |
-| Backend integ. | 163 | **269** |
-| Agente | *no existía* | **10** |
-| **E2E backend** | *no existía* | **70 comprobaciones** |
-| **E2E agente** | *no existía* | **10 comprobaciones** |
+| Backend unit | 44 | **110** |
+| Backend integ. | 163 | **282** |
+| Agente | *no existía* | **25 pass** (+2 omitidos en Windows) |
+| **E2E backend** | *no existía* | **81 comprobaciones** |
+| **E2E agente** | *no existía* | **12 comprobaciones** |
 | Frontend build | ✅ | ✅ |
 | Frontend lint | 7 errores | 7 errores (baseline intacto) |
 
-**354 tests + 80 comprobaciones E2E.** El flujo de cookies del frontend se validó además en un
+**417 tests + 93 comprobaciones E2E.** El flujo de cookies del frontend se validó además en un
 Chrome real: login, recarga, expiración de `sh_at` con refresh automático, logout y bloqueo de
-`/dashboard` sin sesión.
+`/dashboard` sin sesión. La E2E del agente se ejecutó también con `AGENT_AUTH_MODE=strict`.
+
+**Estado tras 6.1** (2026-10-21): frontend **lint 0 errores / 0 warnings** y build ✅. La UI se
+recorrió en Chrome headless: login, dashboard con alertas y métricas, alta de servidor, panel
+administrativo, pestañas de servicios y archivos, y toast de cierre de sesión.
 
 ---
 
@@ -421,6 +425,9 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
   - **Encaje:** entraría en la Fase 3, que ya toca backend y agente a la vez por el cambio
     de firma HMAC. Coordinarlo ahí no cuesta más.
   - **No urgente:** el polling de 1s ya es aceptable.
+  - **Decisión (2026-10-21):** se deja sin hacer. El polling de 1 s ya está indexado y
+    rinde de forma aceptable; el long polling queda como mejora futura si el número de
+    agentes en reposo lo justifica.
 
 - [x] **0.8 · Un id de servidor no numérico da 500 y filtra PostgreSQL**
   - **Bug encontrado por la validación E2E (0.10):** el primer matcher de rutas comparaba por
@@ -840,9 +847,10 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 
 > **BREAKING.** Backend y agente salen juntos, con flag de rollout gradual.
 
-- [ ] **3.1 · Ligar la firma a método + ruta**
-  - **Archivos:** `backend/src/middlewares/agent-auth.middleware.js:72-81` y
-    `serverhub-agent/src/utils/signature.js`
+- [x] **3.1 · Ligar la firma a método + ruta**
+  - **Archivos:** nuevo `backend/src/utils/agent-signature.util.js`, nuevo
+    `backend/src/services/agent-auth.service.js`, `backend/src/middlewares/agent-auth.middleware.js`,
+    `serverhub-agent/src/utils/signature.js` y los 6 servicios del agente que firman.
   - **Problema:** hoy la firma es `HMAC(secret, JSON.stringify(req.body))`. **No incluye el
     método ni la ruta**, así que una firma válida se puede replayear contra otro endpoint
     dentro de la ventana de 30s.
@@ -850,8 +858,12 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
     ```
     firma = HMAC(secret, `${method}\n${path}\n${timestamp}\n${nonce}`)
     ```
+  - **Nota:** el path firmado es el de la URL sin query (`req.originalUrl` sin `?`). La
+    validación de timestamp, nonce y firma vive en `agent-auth.service.js`, compartida por
+    los dos middlewares. La firma antigua se prueba solo si la nueva falla **y** el modo es
+    legacy. Un nonce se guarda solo después de que toda la validación pase.
 
-- [ ] **3.2 · `authenticateAgentStream` con validación completa**
+- [x] **3.2 · `authenticateAgentStream` con validación completa**
   - **Archivo:** `backend/src/middlewares/agent-stream.middleware.js`
   - **Problema:** hoy **solo comprueba que el token exista**. Sin HMAC, sin nonce, sin
     timestamp, sin caducidad. Los endpoints de streaming de archivos son mucho más débiles
@@ -859,22 +871,31 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
   - **Qué:** aplicar la misma validación completa. Pero los streams llevan **cuerpo
     binario**, así que la firma debe cubrir método+ruta+timestamp+nonce, **no** el body.
   - **Archivos afectados:** `routes/transfer-stream.routes.js:20-24`,
-    `routes/upload-stream.routes.js:19-23`
+    `routes/upload-stream.routes.js:19-23`, `serverhub-agent/src/services/transfer.service.js`
+  - **Nota:** el agente manda `X-Agent-Timestamp` y `X-Agent-Nonce` en los dos streams. En
+    `strict` un stream sin firma es 401. En `legacy` se acepta el token solo (comportamiento
+    anterior) para no cortar las transferencias de agentes sin migrar; si la firma está
+    presente, se valida siempre. Es el único resto del esquema antiguo y desaparece al
+    activar `strict`.
 
-- [ ] **3.3 · Comprobar `server_id` en subida por stream**
+- [x] **3.3 · Comprobar `server_id` en subida por stream**
   - **Archivo:** `backend/src/controllers/upload-stream.controller.js`
   - **Problema:** asimetría — `receiveStream` **sí** valida que el agente pertenezca al
     servidor de la transferencia (`transfer-stream.controller.js:49-62`), pero
     `receiveUploadStream` **no**. Un agente con cualquier token válido podría secuestrar un
     stream de subida ajeno.
   - **Qué:** replicar la validación de `server_id`.
+  - **Nota:** la comprobación lee la fila real de `file_transfers` y responde 403 antes de
+    tocar el registry o el flujo. Se validó con dos agentes de servidores distintos.
 
-- [ ] **3.4 · Flag de rollout `AGENT_AUTH_MODE`**
+- [x] **3.4 · Flag de rollout `AGENT_AUTH_MODE`**
   - **Archivos:** `backend/src/config/env.js`,
     `backend/src/middlewares/agent-auth.middleware.js`
   - **Qué:** modo `legacy` (acepta la firma antigua) o `strict` (solo la nueva). Permite
     migrar los agentes sin downtime.
   - **Orden de despliegue:** backend en `legacy` → migrar agentes → activar `strict`.
+  - **Nota:** por defecto `legacy`. Un valor distinto de `legacy`/`strict` **aborta el
+    arranque**: caer en legacy por una errata dejaría la firma débil activa sin avisar.
 
 ---
 
@@ -882,92 +903,163 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 
 > Objetivo: que el backend pueda escalar a varias réplicas más adelante **sin reescribir nada**.
 
-- [ ] **4.1 · Abstraer el nonce store**
+- [x] **4.1 · Abstraer el nonce store**
   - **Archivo:** `backend/src/utils/nonce-store.js` → interfaz + impl. en memoria por defecto
   - **Por qué:** hoy está en memoria por instancia, así que con 2 réplicas el replay protection
     se rompe (un nonce usado en la réplica A valdría en la B).
+  - **Nota:** la interfaz es `consume(nonce)`, que devuelve `true` solo la primera vez y evita
+    la carrera entre comprobar y guardar. La implementación en memoria usa TTL de 30 s con
+    limpieza perezosa (sin un `setTimeout` por nonce) y `setNonceStore` permite inyectar otra.
+    `agent-auth.service.js` consume el nonce solo después de validar firma y timestamp.
 
-- [ ] **4.2 · Abstraer los registries de transfer y upload**
+- [x] **4.2 · Abstraer los registries de transfer y upload**
   - **Archivos:** `backend/src/services/transfer-stream-registry.service.js`,
     `backend/src/services/upload-stream-registry.service.js`
   - **Por qué:** guardan conexiones `res` en un `Map` en memoria → se pierden al reiniciar y
     no funcionan con varias instancias.
+  - **Nota:** la mecánica común vive en `services/stream-registry.service.js`
+    (`createStreamRegistry`). Los dos ficheros existentes son envoltorios y conservan sus
+    exports, así que los controladores no cambian. La entrada sigue guardando objetos vivos;
+    la interfaz aísla el resto para poder sustituirla.
 
-- [ ] **4.3 · Guardas de no-solapamiento en los 2 jobs que faltan**
+- [x] **4.3 · Guardas de no-solapamiento en los 2 jobs que faltan**
   - **Archivos:** `backend/src/jobs/agent-offline.job.js`,
     `backend/src/jobs/metrics-cleanup.job.js`
   - **Por qué:** `admin-session-cleanup.job.js` ya tiene su guarda `isRunning` (líneas 67-172)
     pero estos dos no. Dos pasadas solapadas pueden duplicar trabajo.
+  - **Nota:** ambos exponen ahora `run*` para probar una pasada sin esperar al cron, además de
+    `start`/`stop`. La guarda se libera siempre en `finally`, también cuando el servicio lanza.
 
-- [ ] **4.4 · TTL y limpieza en los registries**
+- [x] **4.4 · TTL y limpieza en los registries**
   - **Por qué:** si un cliente abandona la conexión sin cerrar bien, la entrada queda en el Map
     para siempre.
+  - **Nota:** cada entrada caduca tras `STREAM_REGISTRY_TTL_MS` (1 hora por defecto). Un barrido
+    cada `STREAM_REGISTRY_SWEEP_MS` (60 s) elimina las caducadas y destruye las conexiones.
+    Durante un stream activo, cada bloque recibido aplaza la expiración.
 
 ---
 
 ### FASE 5 — Agente en Linux 🟢 · ~1 día
 
-- [ ] **5.1 · Permisos correctos en el fichero de credenciales**
+- [x] **5.1 · Permisos correctos en el fichero de credenciales**
   - **Archivo:** `serverhub-agent/src/services/credentials.service.js:68`
   - **Problema:** `fs.writeFileSync` sin `mode` → se crea con `0644`, o sea **el secreto del
     agente es legible por cualquier usuario del sistema**. Confirmado: **cero llamadas a
     `chmod` en todo el repositorio**.
   - **Qué:** `mode: 0o600` en la escritura, y `chmod` correctivo si el fichero ya existía.
+  - **Nota:** la escritura usa `mode: 0o600` y después un `chmod` explícito en POSIX, porque
+    el modo de `writeFileSync` solo se aplica al crear. En Windows no se aplica `chmod`.
 
-- [ ] **5.2 · Dejar de loguear el token**
+- [x] **5.2 · Dejar de loguear el token**
   - **Archivo:** `serverhub-agent/src/agente.js:90`
   - **Problema:** al arrancar imprime `🔑 Token: ${credentials.agentToken}` en el log.
   - **Qué:** quitarlo o enmascararlo (`agt_****abcd`).
+  - **Nota:** se añadió `enmascararToken` (`agt_****abcd`). Además se eliminó el volcado
+    completo de `resultado` tras el registro: el backend devuelve `agentToken` y
+    `agentSecret` en ese objeto, así que también filtraba el secreto. Ahora solo se registra
+    `resultado.agentId`.
 
-- [ ] **5.3 · Ruta de credenciales con fallback**
+- [x] **5.3 · Ruta de credenciales con fallback**
   - **Archivo:** `serverhub-agent/src/services/credentials.service.js:5-19`
   - **Problema:** en Linux la ruta es fija `/etc/serverhub/credentials.json` y
     `ensureDirectory()` llama a `fs.mkdirSync` **sin try/catch** (línea 29) → si el agente no
     corre como root, revienta con `EACCES` y **no arranca**.
   - **Qué:** orden de resolución `$SERVERHUB_CREDENTIALS_PATH` → `/etc/serverhub` →
     `~/.serverhub`. Con `mkdirSync` protegido.
+  - **Nota:** `/etc/serverhub` se elige solo si el usuario puede crearlo/escribirlo
+    (`mkdirSync` + `accessSync`). Si no, se usa `~/.serverhub`. La ruta se resuelve con
+    `path.posix`/`path.win32` según la plataforma y `mkdirSync` lanza un error explicativo si
+    tampoco se puede crear el directorio elegido.
 
-- [ ] **5.4 · Unidad systemd**
+- [x] **5.4 · Unidad systemd**
   - **Archivos:** nuevo `serverhub-agent/systemd/serverhub-agent.service`,
-    `serverhub-agent/scripts/install.sh`
+    `serverhub-agent/scripts/install.sh`, `.gitattributes`
   - **Por qué:** hoy no hay forma de instalar el agente como servicio; hay que hacerlo a mano.
+  - **Nota:** la unidad fija
+    `SERVERHUB_CREDENTIALS_PATH=/var/lib/serverhub/credentials.json`, reinicia con
+    `Restart=on-failure` y ejecuta como `root` por defecto: el agente administra servicios y
+    archivos de todo el sistema, así que un usuario sin privilegios o un sandbox de filesystem
+    romperían esas operaciones. `--user` permite cambiarlo con una advertencia. El instalador
+    exige root, valida Node 18, copia a `/opt/serverhub-agent`, ejecuta `npm ci --omit=dev`,
+    opcionalmente registra el agente y habilita el servicio. Validado con `bash -n` y
+    `--help`; **no hay systemd en este entorno Windows**, así que el arranque real del
+    servicio debe comprobarse en el Linux de destino.
 
-- [ ] **5.5 · Declarar la versión de Node**
+- [x] **5.5 · Declarar la versión de Node**
   - **Archivos:** los 3 `package.json` (backend, frontend, serverhub-agent)
   - **Qué:** `"engines": { "node": ">=18" }`. Express 5 y systeminformation 5.x ya lo exigen.
+  - **Nota:** añadido en backend, frontend y agente. El instalador rechaza Node < 18 antes de
+    copiar nada. El entorno de validación usa Node v24.21.0.
 
 ---
 
 ### FASE 6 — Calidad y CI 🟢 · ~2 días
 
-- [ ] **6.1 · Arreglar los 7 errores de lint del frontend**
+- [x] **6.1 · Arreglar los 7 errores de lint del frontend**
   - **Archivos:** `frontend/src/components/servers/ServiceManager.jsx`,
     `frontend/src/components/ui/Toast.jsx`, `frontend/src/pages/Servers.jsx`, y los restantes
     que dé `npm run lint`
   - **Qué:** `react-hooks/set-state-in-effect` (mover la carga a un event handler o usar un
     hook de datos) y `react-refresh/only-export-components` (separar el helper del componente).
   - **Verificar:** `npm run lint` → **0 errores**. Primer momento en que queda verde.
+  - **Nota:** `react-refresh` se cerró sacando `levelClass` a `utils/metricLevel.js` y el
+    contexto de toasts a `ui/toastContext.js`. Las cargas que disparaban
+    `set-state-in-effect` se movieron dentro del efecto con cancelación al desmontar, y el
+    error se aplica después del `await` (no en el `catch`, que puede ejecutarse de forma
+    sincrónica). Queda en **0 errores y 0 warnings**. Recorrido real en Chrome headless:
+    login, dashboard con alertas y métricas, alta de servidor, panel administrativo, pestañas
+    de servicios y archivos, y toast de cierre de sesión.
 
-- [ ] **6.2 · GitHub Actions**
+- [x] **6.2 · GitHub Actions**
   - **Archivo:** nuevo `.github/workflows/ci.yml`
   - **Qué:** en cada push, ejecutar `npm run test:unit` (backend), `npm run lint` y
     `npm run build` (frontend). Los tests de integración se disparan solo si existe el
     secreto `DATABASE_URL_TEST`.
+  - **Nota:** cuatro jobs: `backend-unit`, `frontend`, `agent` y `backend-integration`.
+    El de integración se omite si el secreto no está configurado y, cuando existe, usa
+    `npm run test:integration:ci`, que ejecuta los archivos en serie. La suite comparte
+    una sola base y varias pruebas hacen limpiezas globales; en paralelo se pisaban.
+    Validado con `actionlint` 1.7.12 (0 avisos) y con los mismos comandos en local:
+    unit **110**, lint **0/0**, build ✅, agente **25** (+2 omitidos) e integración
+    **282** en serie.
 
-- [ ] **6.3 · Tests donde no hay cobertura**
+- [x] **6.3 · Tests donde no hay cobertura**
   - **Por qué:** hoy el ~100% del testing está en `admin-session`. **Cero tests** de auth,
     servidores, archivos, comandos, agente y frontend.
   - **Orden de prioridad:** auth (el camino más ofensivo) → servidores → archivos → comandos.
+  - **Nota:** se cubrieron las cuatro áreas prioritarias con **46 pruebas de integración
+    nuevas**: alta, listado, propiedad, actualización, borrado con agente y auditoría,
+    métricas, agente y clave administrativa de servidores; ciclo completo de
+    `file-transfer` y creación de transferencias por HTTP; recogida y cierre de comandos
+    por el agente firmado y descarga acotada por propietario; y el caso de registro sin
+    campos. Se amplió la limpieza del helper para borrar también `SERVER_CREATED` y
+    `SERVER_DELETED` (sin clave foránea). El frontend estrena `npm test` con **17
+    pruebas** de `metricLevel`, `techCatalog` y `apiClient` (CSRF, refresh compartido,
+    reintento y redirección), sin dependencias nuevas. La integración pasa de **282 a
+    328** y CI ejecuta también los tests del frontend.
 
-- [ ] **6.4 · Documentación y limpieza final**
+- [x] **6.4 · Documentación y limpieza final**
   - **Archivos:** `.env.example` en backend (hoy no existe en ningún sitio),
     `README.md`, `ARCHITECTURE.md`, `DOCUMENTACION.md`
   - **Qué:** documentar las variables de entorno, las versiones de Linux soportadas
     (hoy no se menciona ninguna) y los nuevos flujos de autenticación.
+  - **Nota:** `backend/.env.example` incluye todas las variables del backend. Los tres
+    documentos describen cookies, refresh rotatorio, CSRF, firma del agente, nonces,
+    sesión administrativa renovable, transferencias y el instalador systemd. Se
+    declaran Ubuntu 20.04+, Debian 11+, RHEL/CentOS Stream/Rocky/AlmaLinux 9+,
+    Fedora 38+ y Windows 10/11 o Server 2016+. También se corrigieron afirmaciones
+    obsoletas sobre migraciones, pruebas y el arranque sin `JWT_SECRET`.
 
-- [ ] **6.5 · Logger real**
+- [x] **6.5 · Logger real**
   - **Archivo:** nuevo `backend/src/utils/logger.js` (el fichero vacío se borró en 0.5)
   - **Por qué:** todo el backend usa `console.log`/`console.error`.
+  - **Nota:** una línea JSON por evento (`timestamp`, `level`, `message`, `context`
+    opcional). Niveles `error`/`warn`/`info`/`debug`; `LOG_LEVEL` se lee en cada llamada,
+    por defecto `info`, y un valor inválido cae en `info`. `info`/`debug` van a stdout y
+    `warn`/`error` a stderr. Normaliza `Error` y sobrevive a contextos circulares. No
+    depende de `env.js`, así que los errores de configuración se registran antes de
+    validar el entorno. Solo `logger.js` usa `console` en `backend/src` (test de
+    regresión).
 
 ---
 
@@ -1008,6 +1100,22 @@ Fase 3  🔴  backend + agente simultáneos (con flag de rollout gradual)
 | 2026-10-19 | **2.3c** Rutas contra `/api/auth/profile` | `frontend/src/components/routing/ProtectedRoute.jsx`, `frontend/src/components/routing/GuestRoute.jsx` | Chrome real **12/12** · build ✅ · lint baseline | Login, recarga con sesión, borrado de `sh_at` → refresh automático y reintento, logout, `/dashboard` sin sesión → `/login`, `/register` accesible sin rebote. Sin excepciones de JavaScript |
 | 2026-10-17 | **0.7** Código muerto del agente | `agent/src/services/command-poll.service.js` | agente **6 pass / 0 fail** | Borrada `consultarComandos()`. Se **conserva** la ruta backend `/commands/pending`: podría usarla un agente antiguo desplegado |
 | 2026-10-17 | **Regla 3 revisada** + condensar comentarios | 9 ficheros de código y tests, `DOCUMENTACION.md`, `backend/scripts/check-comments.js` (nuevo), `backend/package.json`, `PLAN_REMEDIACION.md` | `lint:comments` **OK** · unit **52** · integ **185** · agente **6** | Comentarios de código: **922 → 670 líneas (−27%)**. Peor caso: `auth-rate-limit.middleware.js` de 122 a 34. La regla 3 ahora es medible |
+| 2026-10-19 | **3.1** Firma ligada a método y ruta | `backend/src/utils/agent-signature.util.js` (nuevo), `backend/src/services/agent-auth.service.js` (nuevo), `backend/src/middlewares/agent-auth.middleware.js`, `backend/tests/unit/utils/agent-signature.util.test.js` (nuevo), `backend/tests/integration/agent-auth.test.js` (nuevo), `serverhub-agent/src/utils/signature.js` y los 6 servicios del agente, `backend/scripts/e2e-validacion.js`, `serverhub-agent/scripts/e2e-agente.js` | unit 75→**81 pass / 0 fail** · integ 269→**282** · E2E backend **71/71** · E2E agente **12/12** · `lint:comments` OK | Firma = HMAC de `método\nruta\ntimestamp\nnonce`. La E2E comprueba que una firma de `/heartbeat` enviada a `/stats` da 401. El agente real se validó también en `strict`. La E2E del agente se actualizó a cookies + CSRF: seguía leyendo `login.body.token`, eliminado en 2.2b |
+| 2026-10-19 | **3.2** Autenticación completa de streams | `backend/src/middlewares/agent-stream.middleware.js`, `serverhub-agent/src/services/transfer.service.js`, `backend/tests/integration/agent-auth-strict.test.js` (nuevo), `DOCUMENTACION.md`, `ARCHITECTURE.md` | integ **282** · E2E backend **71/71** · E2E agente **12/12** · `lint:comments` OK | Timestamp y nonce en cabeceras; misma firma que las rutas JSON. En `strict`, stream sin firma → 401. Un stream con firma válida llega al controlador (404 por transferencia inexistente) |
+| 2026-10-19 | **3.3** `server_id` en subida por stream | `backend/src/controllers/upload-stream.controller.js`, `backend/tests/integration/agent-auth.test.js` | integ **282** · E2E backend **71/71** | Dos agentes de servidores distintos contra la misma transferencia: el ajeno recibe 403 y el correcto pasa a la comprobación del registry (404). La fila real de `file_transfers` es la fuente de la comprobación |
+| 2026-10-19 | **3.4** Flag de rollout `AGENT_AUTH_MODE` | `backend/src/config/env.js`, `backend/src/middlewares/agent-auth.middleware.js`, `DOCUMENTACION.md` | unit **81** · integ **282** · E2E agente **12/12 en strict** | `legacy` por defecto; `strict` solo firma nueva. Un valor inválido aborta el arranque. En legacy la firma antigua solo se intenta si la nueva falla; en strict no se intenta |
+| 2026-10-19 | **4.1** Nonce store abstracto | `backend/src/utils/nonce-store.js`, `backend/src/services/agent-auth.service.js`, `backend/tests/unit/utils/nonce-store.test.js` (nuevo) | unit 81→**89 pass / 0 fail** · integ **282** · E2E backend **81/81** | Interfaz `consume` atómica, implementación en memoria con TTL de 30 s y limpieza perezosa. `agent-auth.service.js` consume el nonce solo tras validar firma y timestamp. El test de replay existente sigue dando 401 |
+| 2026-10-19 | **4.2 + 4.4** Registries abstractos con TTL | `backend/src/services/stream-registry.service.js` (nuevo), `backend/src/services/transfer-stream-registry.service.js`, `backend/src/services/upload-stream-registry.service.js`, `backend/src/controllers/transfer-stream.controller.js`, `backend/src/controllers/upload-stream.controller.js`, `backend/src/config/env.js`, `backend/tests/unit/services/stream-registry.service.test.js` (nuevo), `backend/tests/unit/services/stream-registry.wrappers.test.js` (nuevo), `backend/scripts/e2e-validacion.js`, `DOCUMENTACION.md`, `ARCHITECTURE.md` | unit 89→**103 pass / 0 fail** · integ **282** · E2E backend **81/81** | Mecánica común con contrato intacto. TTL de 1 h y barrido de 60 s configurables; al expirar se destruyen las conexiones. **Validado con una descarga y una subida reales** por HTTP: el navegador recibió los bytes y la subida se confirmó tras completar el agente |
+| 2026-10-19 | **4.3** Guardas en los jobs restantes | `backend/src/jobs/agent-offline.job.js`, `backend/src/jobs/metrics-cleanup.job.js`, `backend/tests/unit/jobs/stream-jobs.test.js` (nuevo) | unit 103→**110 pass / 0 fail** · integ **282** | `run*` expuesto para probar una pasada. Dos pasadas simultáneas: solo una llega al servicio. La bandera se libera en `finally` y el fallo no detiene el cron |
+| 2026-10-19 | **5.1 + 5.3** Permisos 0600 y ruta con fallback | `serverhub-agent/src/services/credentials.service.js`, `serverhub-agent/tests/credentials.service.test.js` (nuevo) | agente 6→**25 pass / 0 fail** (2 omitidos en Windows) | `mode: 0o600` + `chmod` correctivo. Ruta: `SERVERHUB_CREDENTIALS_PATH` → `/etc/serverhub` si se puede escribir → `~/.serverhub`; `mkdirSync` protegido con error explicativo. Los tests de permisos se omiten en Windows; las dos ramas de ruta se probaron inyectando `canWrite` |
+| 2026-10-19 | **5.2** Token enmascarado en logs | `serverhub-agent/src/agente.js`, `serverhub-agent/tests/agente.test.js` (nuevo) | agente **25 pass / 0 fail** | `agt_****abcd`. Además se eliminó el volcado completo del resultado del registro, que incluía `agentSecret`; ahora solo se registra `agentId` |
+| 2026-10-19 | **5.4** Servicio systemd e instalador | `serverhub-agent/systemd/serverhub-agent.service` (nuevo), `serverhub-agent/scripts/install.sh` (nuevo), `.gitattributes` (nuevo), `serverhub-agent/tests/linux-install.test.js` (nuevo) | agente **25 pass / 0 fail** · `bash -n` OK · `--help` OK | Root por defecto porque el agente administra servicios y archivos de todo el sistema (sin sandbox de filesystem), `Restart=on-failure`, credenciales en `/var/lib/serverhub/credentials.json`, Node ≥18 obligatorio y registro opcional. **El arranque real bajo systemd debe validarse en Linux**: este entorno no tiene systemd |
+| 2026-10-19 | **5.5** Node ≥18 declarado | `backend/package.json`, `frontend/package.json`, `serverhub-agent/package.json` | unit **110** · integ **282** · agente **25** | `engines.node = ">=18"` en los tres. Entorno validado con Node v24.21.0 |
+| 2026-10-21 | **6.2** GitHub Actions | `.github/workflows/ci.yml` (nuevo), `backend/package.json`, `backend/tests/integration/admin-session-cleanup.job.test.js`, `README.md` | actionlint **OK** · unit **110** · lint **0 errores / 0 warnings** · build ✅ · agente **25 pass** (+2 skip) · integración **282 pass** (serie) | CI con unit, lint+build, agente e integración condicionada a `DATABASE_URL_TEST`. La integración corre en serie porque comparte base y hace limpiezas globales. Encontrado y corregido un fallo intermitente: una prueba comparaba el `deletedCount` global con sus 3 filas |
+| 2026-10-21 | **6.1** Lint del frontend a cero | `frontend/src/components/dashboard/Alerts.jsx`, `StatCard.jsx`, `frontend/src/components/servers/FileManager.jsx`, `ProcessDetailsModal.jsx`, `ServiceManager.jsx`, `frontend/src/components/ui/Toast.jsx`, `frontend/src/components/ui/toastContext.js` (nuevo), `frontend/src/utils/metricLevel.js` (nuevo), `frontend/src/pages/Servers.jsx`, `Dashboard.jsx` y 10 consumidores de `useToast` | lint **0 errores / 0 warnings** (antes 7+1) · build ✅ · UI Chrome headless **10/10** | Cargas movidas dentro del efecto con cancelación; el error se aplica tras el `await` porque el `catch` puede ejecutarse sincrónicamente. `levelClass` y el contexto de toasts separados para fast refresh. UI validada de verdad: login, dashboard (alertas y métricas), alta de servidor, panel administrativo, pestañas Servicios/Archivos y toast |
+| 2026-10-21 | **6.4** Documentación y limpieza final | `backend/.env.example` (nuevo), `README.md`, `ARCHITECTURE.md`, `DOCUMENTACION.md` | frontend **17 pass / 0 fail** · lint **0/0** · build ✅ · unit **110 pass** · `lint:comments` **OK** | Plantilla de entorno completa, versiones de Linux y Windows, flujos de auth/CSRF/refresh/firma y estado en memoria documentados. Corregidas limitaciones obsoletas: las migraciones y suites ya existen; `JWT_SECRET` no se valida al arrancar, pero sin él falla el login |
+| 2026-10-21 | **6.5** Logger real | `backend/src/utils/logger.js` (nuevo), `backend/src/server.js`, `config/env.js`, los 4 jobs, `controllers/transfer.controller.js`, `controllers/transfer-stream.controller.js`, `services/ssh.service.js`, `services/stream-registry.service.js`, `tests/unit/utils/logger.test.js` (nuevo), `tests/unit/jobs/admin-session-cleanup.job.test.js`, `tests/integration/removed-endpoints.test.js`, `backend/.env.example`, `DOCUMENTACION.md`, `ARCHITECTURE.md` | unit 110→**116 pass / 0 fail** · integ **328 pass / 0 fail** · frontend **17 pass** · lint **0/0** · build ✅ · agente **25 pass** (+2 skip) · `lint:comments` **OK** | JSON por línea con `LOG_LEVEL` (por defecto `info`), errores normalizados y contextos circulares tolerados. `warn`/`error` a stderr. Sin dependencia de `env.js`, por lo que los fallos de configuración también quedan registrados. Arranque real con `node src/server.js` verificado: DB, servidor y limpieza emiten JSON. Test de regresión: solo `logger.js` usa `console` en `backend/src` |
+| 2026-10-21 | **6.3** Tests de auth, servidores, archivos, comandos y frontend | `backend/tests/integration/server.service.test.js` (nuevo), `server-routes.test.js` (nuevo), `file-transfer.service.test.js` (nuevo), `transfer-routes.test.js` (nuevo), `command-routes.test.js` (nuevo), `command.service.test.js`, `auth.service.test.js`, `tests/helpers/database.helper.js`; `frontend/tests/utils/metricLevel.test.js` (nuevo), `tests/utils/techCatalog.test.js` (nuevo), `tests/services/apiClient.test.js` (nuevo), `frontend/package.json`, `frontend/src/config/api.js`, `frontend/src/services/apiClient.js`, `.github/workflows/ci.yml`, `README.md` | integ 282→**328 pass / 0 fail** · frontend **17 pass / 0 fail** · unit **110** · lint **0/0** · build ✅ · actionlint **OK** | 46 pruebas de integración nuevas y 17 de frontend, sin dependencias nuevas. Servidores: CRUD, propiedad, hash, auditoría, métricas, agente y clave. Archivos: ciclo completo y transferencias HTTP (POSIX/Windows). Comandos: agente firmado, lote, cierre y descarga por propietario. Auth: registro sin campos. El helper borra ya `SERVER_CREATED`/`SERVER_DELETED`, que no tienen FK. CI ejecuta `npm test` en el frontend |
 
 ---
 

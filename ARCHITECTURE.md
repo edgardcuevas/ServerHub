@@ -35,13 +35,16 @@ El heartbeat y las métricas se envían cada 10 segundos. El backend marca un ag
 
 ## Seguridad y autorización
 
-- Las rutas de usuario usan JWT en `Authorization: Bearer <token>`.
-- El JWT de usuario dura 24 horas.
+- Las rutas de usuario aceptan el JWT de acceso en la cookie `sh_at` o en `Authorization: Bearer <token>`; si vienen los dos, manda la cookie.
+- El access token dura 15 minutos. `POST /api/auth/refresh` rota el refresh token de 30 días (solo se guarda su HMAC) y emite un access token nuevo; reutilizar un refresh ya rotado revoca toda la familia.
+- Las peticiones que mutan el estado y llevan cookie de sesión exigen el token CSRF de doble envío (`sh_csrf` + `X-CSRF-Token`).
 - Las peticiones del agente usan `X-Agent-Token`, `X-Agent-Signature`, `timestamp` y `nonce`.
-- La firma se valida con HMAC-SHA256 y comparación segura; el timestamp admite una ventana de 30 segundos.
-- Los nonces se conservan en memoria durante 30 segundos para evitar reutilización.
+- La firma es HMAC-SHA256 de `método\nruta\ntimestamp\nnonce`, con comparación segura; el timestamp admite una ventana de 30 segundos.
+- Los streams de archivos usan las mismas credenciales, con `timestamp` y `nonce` en cabeceras porque el cuerpo es binario.
+- `AGENT_AUTH_MODE=legacy` acepta temporalmente la firma antigua del cuerpo; `strict` exige la nueva.
+- Los nonces se consumen una sola vez. El almacén por defecto está en memoria durante 30 segundos y queda detrás de una interfaz sustituible (`consume`).
 - El agente aplica límites de frecuencia: heartbeat y métricas cada 5 segundos como mínimo, información del sistema cada 60 segundos y renovación cada hora.
-- Las operaciones remotas requieren JWT y una sesión administrativa del servidor. La sesión dura 15 minutos y se envía en `X-Admin-Session`.
+- Las operaciones remotas requieren JWT y una sesión administrativa del servidor. La sesión dura 15 minutos y se envía en `X-Admin-Session`; se renueva hasta un máximo absoluto de 2 horas.
 
 ## Datos persistidos
 
@@ -54,22 +57,46 @@ El código consulta o escribe estas tablas:
 - `server_metrics`: métricas de CPU, RAM y disco.
 - `alerts`: alertas por servidor, tipo, mensaje y resolución.
 - `admin_sessions`: sesiones administrativas temporales.
+- `refresh_tokens`: familias y refresh tokens hasheados, con rotación y revocación.
+- `file_transfers`: transferencias de subida y descarga, estado, progreso y caducidad.
 - `agent_commands`: comandos pendientes y sus resultados.
 - `audit_logs`: eventos y detalles en JSON.
 
-No hay migraciones ni definición SQL en el repositorio. `refresh_tokens` no es utilizada por el código actual.
+Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f`; el backend no las ejecuta al arrancar.
 
 ## Comandos remotos
 
-El backend encola comandos en `agent_commands`; el agente los consulta, ejecuta y completa. Están implementados `PING`, `LIST_PROCESSES`, `LIST_SERVICES`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE` y `MOVE_FILE`.
+El backend encola comandos en `agent_commands`; el agente los consulta, ejecuta y completa. Están implementados `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM` y `UPLOAD_STREAM`.
 
 Las operaciones de servicio y archivos se exponen bajo `/api/server/:id`. El agente realiza la operación localmente, con soporte para Windows y Unix según el servicio invocado.
 
 ## Tareas y sincronización
 
-- Agente: heartbeat cada 10 segundos, métricas cada 10 segundos, polling de comandos cada segundo y comprobación diaria de expiración de token.
-- Backend: detección de agentes offline cada 5 minutos y limpieza de métricas a las 03:00.
+- Agente: heartbeat cada 10 segundos, métricas cada 10 segundos, polling de comandos cada segundo, renovación preventiva del token cada hora y comprobación diaria de expiración.
+- Backend: detección de agentes offline cada 5 minutos, alertas por umbral cada 5 minutos, limpieza de métricas a las 03:00 y limpieza de sesiones administrativas caducadas. Los jobs tienen guarda de no-solapamiento.
 - Frontend: dashboard cada 20 segundos y estado/última métrica del detalle cada 15 segundos.
+
+## Despliegue del agente
+
+En Linux, `serverhub-agent/scripts/install.sh` instala el agente en `/opt/serverhub-agent` y habilita `serverhub-agent.service`. Requiere una distribución con `systemd`, `bash` y Node.js 18 o superior; el soporte declarado es Ubuntu 20.04+, Debian 11+, RHEL/CentOS Stream/Rocky/AlmaLinux 9+ y Fedora 38+. La unidad fija `SERVERHUB_CREDENTIALS_PATH=/var/lib/serverhub/credentials.json` y reinicia el proceso si falla. Corre como `root` por defecto porque administra servicios y archivos de todo el sistema; no se aplica un sandbox de filesystem que impediría esas operaciones. `--user` permite cambiarlo con una advertencia.
+
+Sin esa variable, la ruta de credenciales es `/etc/serverhub/credentials.json` si el usuario puede escribir en `/etc/serverhub`; si no, `~/.serverhub/credentials.json`. En Windows se usa `%ProgramData%\ServerHub\credentials.json`. El fichero se escribe con modo `0600`.
+
+## Registro
+
+El backend no escribe con `console` directamente: `backend/src/utils/logger.js` emite una linea JSON por evento con `timestamp`, `level`, `message` y `context` opcional. `info` y `debug` salen por stdout; `warn` y `error`, por stderr. `LOG_LEVEL` (por defecto `info`) filtra los niveles inferiores y un valor invalido no silencia el log. El logger se carga antes que `config/env.js`, de modo que los errores de configuracion tambien salen en el mismo formato.
+
+## Estado en memoria
+
+Los nonces, las descargas activas y las subidas activas viven en memoria y están
+detrás de interfaces para poder cambiarlas por estado compartido:
+
+- `utils/nonce-store.js`: `consume(nonce)` atómico; por defecto memoria con TTL de 30 s.
+- `services/stream-registry.service.js`: mecánica común de los registros de transferencia y subida.
+- Los registros caducan tras `STREAM_REGISTRY_TTL_MS` sin actividad (1 hora por defecto) y un barrido cada `STREAM_REGISTRY_SWEEP_MS` (60 s) destruye las conexiones abandonadas.
+
+Con varias réplicas, el nonce y los registros necesitarían una implementación
+compartida; los controladores no cambian porque solo usan la interfaz.
 
 El polling de comandos del agente es de **cada segundo**, y no un intervalo mayor. La razón es que el usuario está esperando: la navegación por carpetas, la gestión de servicios y la lista de procesos pasan por este bucle. Con 10 segundos de espera, una navegación tardaba del orden de 5 segundos de media y 11 en el peor caso.
 

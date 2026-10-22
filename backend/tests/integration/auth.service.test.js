@@ -709,3 +709,76 @@ test(
 
     }
 );
+
+test(
+    "el registro exige nombre, correo y contrasena antes de tocar la base",
+    async () => {
+
+        const casos = [
+            {
+                datos: {
+                    email:
+                        unusedEmail(),
+                    password:
+                        KNOWN_PASSWORD
+                }
+            },
+            {
+                datos: {
+                    name:
+                        "sin correo",
+                    password:
+                        KNOWN_PASSWORD
+                }
+            },
+            {
+                datos: {
+                    name:
+                        "sin contrasena",
+                    email:
+                        unusedEmail()
+                }
+            }
+        ];
+
+        const pool =
+            getTestPool();
+
+        for (
+            const { datos } of casos
+        ) {
+
+            await assert.rejects(
+                () => register(datos),
+                /Todos los campos son obligatorios/
+            );
+
+        }
+
+        const total =
+            await pool.query(
+                `
+                SELECT COUNT(*)::int AS total
+                FROM users
+                WHERE email = ANY($1::text[])
+                `,
+                [
+                    casos
+                        .filter(
+                            caso =>
+                                caso.datos.email
+                        )
+                        .map(
+                            caso =>
+                                caso.datos.email
+                        )
+                ]
+            );
+
+        assert.equal(
+            total.rows[0].total,
+            0
+        );
+
+    }
+);
