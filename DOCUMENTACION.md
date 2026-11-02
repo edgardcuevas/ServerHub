@@ -166,6 +166,16 @@ Copia `backend/.env.example` a `backend/.env` y cambia los valores de ejemplo. E
 | `STREAM_REGISTRY_TTL_MS` | Vida maxima de una transferencia abandonada | `3600000` |
 | `STREAM_REGISTRY_SWEEP_MS` | Frecuencia del barrido de transferencias caducadas | `60000` |
 | `DASHBOARD_WINDOW_HOURS` | Ventana del promedio del dashboard | `1` |
+| `SMTP_HOST` | Host SMTP del canal de email. Si falta, el canal no esta disponible | Sin valor |
+| `SMTP_PORT` | Puerto SMTP | `587` |
+| `SMTP_SECURE` | `true` para TLS directo (normalmente puerto 465) | `false` |
+| `SMTP_USER` | Usuario SMTP | Sin valor |
+| `SMTP_PASS` | Contrasena SMTP | Sin valor |
+| `MAIL_FROM` | Remitente de los correos | `ServerHub <no-reply@serverhub.local>` |
+| `TELEGRAM_API_BASE` | Base de la API de Telegram; solo se cambia en pruebas | `https://api.telegram.org` |
+| `NOTIFICATION_BATCH_SIZE` | Notificaciones por pasada del job (cada 30 s) | `25` |
+| `NOTIFICATION_MAX_ATTEMPTS` | Intentos antes de marcar un aviso como fallido | `3` |
+| `WEBHOOK_TIMEOUT_MS` | Espera maxima de un webhook o de Telegram | `5000` |
 | `JWT_SECRET` | Firma de JWT | Sin valor en codigo |
 | `ADMIN_SESSION_TOKEN_PEPPER` | Pepper HMAC de los tokens de sesion administrativa (64 hex, obligatorio, distinto de `JWT_SECRET`) | Sin valor en codigo |
 | `REFRESH_TOKEN_PEPPER` | Pepper HMAC de los refresh tokens (64 hex, obligatorio, distinto de `JWT_SECRET` y del anterior) | Sin valor en codigo |
@@ -216,18 +226,21 @@ El fichero se escribe con modo `0600` y, si ya existia con permisos mas abiertos
 
 ## 8. Datos y reglas de negocio
 
-El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`, `agents`, `server_metrics`, `alerts`, `admin_sessions`, `refresh_tokens`, `file_transfers`, `agent_commands` y `audit_logs`.
+El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`, `agents`, `server_metrics`, `alerts`, `notification_channels`, `notification_outbox`, `maintenance_windows`, `admin_sessions`, `refresh_tokens`, `file_transfers`, `agent_commands` y `audit_logs`.
 
 - Un usuario es propietario de sus servidores.
 - Una clave de registro vence en 24 horas y se marca como usada al registrar el agente.
 - El token del agente dura 90 dias y puede renovarse preventivamente cuando quedan 15 dias o menos.
-- CPU, RAM y disco validos estan entre 0 y 100. El job de umbrales (cada 5 minutos) crea alerta cuando la ultima metrica supera 90 y la resuelve cuando vuelve a 90 o menos.
+- CPU, RAM y disco validos estan entre 0 y 100. Cada servidor tiene `cpu_threshold`, `ram_threshold` y `disk_threshold` (90 por defecto, enteros de 1 a 100). El job de umbrales (cada 5 minutos) crea alerta cuando la ultima metrica supera el umbral del servidor y la resuelve cuando vuelve a ese umbral o menos.
 - Un agente se considera offline cuando su ultimo heartbeat supera 2 minutos o no existe.
 - No se duplican alertas activas del mismo tipo para un servidor.
+- Una ventana de mantenimiento activa (`starts_at <= NOW() <= ends_at`) excluye al servidor de la evaluacion de metricas y de la deteccion de agentes offline. No borra alertas existentes.
+- Cada alerta creada o resuelta se encola en `notification_outbox` para todos los canales habilitados del propietario. El job de notificaciones envia cada 30 segundos, reintenta con backoff lineal y marca `failed` al agotar `NOTIFICATION_MAX_ATTEMPTS`.
+- Los secretos de los canales se enmascaran en las respuestas. Las URLs de webhook se validan al crear el canal y en cada envio: solo `http`/`https`, `https` en produccion y sin loopback, rangos privados, link-local ni metadatos de nube.
 - Las metricas de mas de 90 dias se eliminan en la tarea de limpieza.
 - Un refresh token se guarda solo como HMAC-SHA-256, nunca en claro. Cada uso lo rota; presentar uno ya rotado revoca toda su familia (`family_id`).
 
-Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f` (o el cliente que corresponda). El backend no las ejecuta al arrancar.
+Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f` (o el cliente que corresponda). El backend no las ejecuta al arrancar. Alertas 2.0 requiere `backend/migrations/20261024_alerting.sql`; sin esa migracion fallan las consultas de umbrales, la pantalla de canales y las ventanas de mantenimiento.
 
 ## 9. Autenticacion y sesiones administrativas
 
@@ -467,6 +480,22 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 | GET | `/api/alerts/active` | JWT |
 
 Ambas rutas de alertas devuelven 100 elementos por defecto (maximo 200) y un `nextCursor` para pedir la pagina siguiente.
+
+### Canales de notificacion y mantenimiento
+
+| Metodo | Ruta | Acceso |
+|---|---|---|
+| GET | `/api/notification-channels` | JWT |
+| GET | `/api/notification-channels/capabilities` | JWT |
+| POST | `/api/notification-channels` | JWT |
+| PUT | `/api/notification-channels/:id` | JWT |
+| DELETE | `/api/notification-channels/:id` | JWT |
+| POST | `/api/notification-channels/:id/test` | JWT |
+| GET | `/api/server/:id/maintenance-windows` | JWT |
+| POST | `/api/server/:id/maintenance-windows` | JWT |
+| DELETE | `/api/server/:id/maintenance-windows/:windowId` | JWT |
+
+Los canales aceptan `type` `email`, `webhook` o `telegram`. En la respuesta, el secreto del webhook aparece como `••••••` y el token de Telegram se sustituye por `botTokenSet: true`. `capabilities.email` indica si `SMTP_HOST` esta configurado. Las ventanas usan `startsAt` y `endsAt` en ISO 8601 y deben cumplir `endsAt > startsAt`.
 
 ### Sesiones, servicios y archivos
 

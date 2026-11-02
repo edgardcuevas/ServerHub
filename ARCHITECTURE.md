@@ -55,7 +55,10 @@ El código consulta o escribe estas tablas:
 - `registration_keys`: claves, servidor asociado, uso y vencimiento.
 - `agents`: token, secreto, vencimiento, versión, hostname, sistema operativo, arquitectura y último heartbeat.
 - `server_metrics`: métricas de CPU, RAM y disco.
-- `alerts`: alertas por servidor, tipo, mensaje y resolución.
+- `alerts`: alertas por servidor, tipo, mensaje, resolución y momento de resolución.
+- `notification_channels`: canales de email, webhook o Telegram de cada usuario.
+- `notification_outbox`: cola persistente de avisos pendientes, con intentos y último error.
+- `maintenance_windows`: ventanas puntuales que silencian las alertas de un servidor.
 - `admin_sessions`: sesiones administrativas temporales.
 - `refresh_tokens`: familias y refresh tokens hasheados, con rotación y revocación.
 - `file_transfers`: transferencias de subida y descarga, estado, progreso y caducidad.
@@ -73,7 +76,17 @@ Las operaciones de servicio y archivos se exponen bajo `/api/server/:id`. El age
 ## Tareas y sincronización
 
 - Agente: heartbeat cada 10 segundos, métricas cada 10 segundos, polling de comandos cada segundo, renovación preventiva del token cada hora y comprobación diaria de expiración.
-- Backend: detección de agentes offline cada 5 minutos, alertas por umbral cada 5 minutos, limpieza de métricas a las 03:00 y limpieza de sesiones administrativas caducadas. Los jobs tienen guarda de no-solapamiento.
+- Backend: detección de agentes offline cada 5 minutos, alertas por umbral cada 5 minutos, envío de notificaciones cada 30 segundos, limpieza de métricas a las 03:00 y limpieza de sesiones administrativas caducadas. Los jobs tienen guarda de no-solapamiento.
+
+### Alertas y notificaciones
+
+El job de umbrales evalúa la última métrica de cada agente contra `servers.cpu_threshold`, `ram_threshold` y `disk_threshold`. Los servidores con una ventana de mantenimiento activa se excluyen de la evaluación: no se crean alertas nuevas y las existentes se conservan.
+
+Las alertas creadas o resueltas se encolan en `notification_outbox` para cada canal habilitado del propietario. El job de notificaciones reclama un lote con `FOR UPDATE SKIP LOCKED`, envía por el canal correspondiente y registra el resultado. Los fallos se reintentan con backoff lineal hasta `NOTIFICATION_MAX_ATTEMPTS`; agotado el máximo, la fila queda como `failed` con el último error.
+
+Los secretos de los canales (secreto del webhook y token de Telegram) se guardan para poder firmar o llamar a la API, pero `GET /api/notification-channels` los enmascara. Las URLs de webhook se validan al crear el canal y otra vez en cada envío: solo `http`/`https`, `https` obligatorio en producción y prohibición de loopback, rangos privados, link-local y metadatos de nube. La firma del webhook es HMAC-SHA256 del cuerpo en `X-ServerHub-Signature`.
+
+La entrega es **al menos una vez**: si el proceso cae entre el envío y el marcado de la fila, el aviso se reintenta y puede duplicarse. El receptor debe tolerar duplicados; el `UNIQUE` de la cola evita duplicar el encolado, no el envío.
 - Frontend: dashboard cada 20 segundos y estado/última métrica del detalle cada 15 segundos.
 
 ## Despliegue del agente

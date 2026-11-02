@@ -1036,3 +1036,77 @@
   text-transform: uppercase;
   color: var(--text-dim);
 }
+/* Navegacion de la barra superior */
+.shell__nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 14px;
+}
+
+.shell__nav a {
+  color: var(--text-dim);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.shell__nav a:hover {
+  color: var(--signal);
+}
+
+/* Canales de notificacion */
+.settings-channel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-channel__meta {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-inline-pill {
+  background: rgba(232, 163, 61, 0.14);
+  color: var(--amber);
+  margin-left: 8px;
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+/* Ventanas de mantenimiento */
+.maintenance-form {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+  margin-bottom: 16px;
+}
+
+.maintenance-form__row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.maintenance-form__row .sh-field {
+  flex: 1 1 160px;
+}
+
+@media (max-width: 640px) {
+  .shell__nav {
+    display: none;
+  }
+}

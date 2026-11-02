@@ -8,6 +8,12 @@ const {
     "../services/alert.service"
 );
 
+const {
+    enqueueAlertEvents
+} = require(
+    "../services/notification.service"
+);
+
 const CRON_EXPRESSION =
     "*/5 * * * *";
 
@@ -46,11 +52,31 @@ async function runAgentOffline(
 
     try {
 
-        await checkOfflineAgents();
+        const resumen =
+            (await checkOfflineAgents()) || {};
+
+        let notified = 0;
+
+        try {
+
+            notified =
+                await enqueueAlertEvents(resumen);
+
+        } catch (error) {
+
+            logger.error(
+                "No se pudieron encolar las notificaciones de agentes offline",
+                { error: error.message }
+            );
+
+        }
 
         return {
             skipped: false,
             failed: false,
+            created: resumen.created ?? 0,
+            resolved: resumen.resolved ?? 0,
+            notified,
             execution
         };
 

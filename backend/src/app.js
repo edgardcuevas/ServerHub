@@ -46,6 +46,16 @@ const uploadStreamRoutes =
         "./routes/upload-stream.routes"
     );
 
+const notificationChannelRoutes =
+    require(
+        "./routes/notification-channel.routes"
+    );
+
+const maintenanceRoutes =
+    require(
+        "./routes/maintenance.routes"
+    );
+
 const app = express();
 
 /**
@@ -109,4 +119,9 @@ app.use("/api/server",adminSessionRoutes);
 app.use("/api/transfers", transferRoutes);
 app.use("/api/transfers/stream", transferStreamRoutes);
 app.use("/api/transfers/upload-stream", uploadStreamRoutes);
+app.use(
+    "/api/notification-channels",
+    notificationChannelRoutes
+);
+app.use("/api/server", maintenanceRoutes);
 module.exports = app;

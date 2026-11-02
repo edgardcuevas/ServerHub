@@ -44,7 +44,10 @@ function Alerts() {
         if (serversDatos.success) {
           const mapa = {};
           for (const server of serversDatos.servers || []) {
-            mapa[server.id] = server.name;
+            mapa[server.id] = {
+              name: server.name,
+              maintenanceActive: server.maintenanceActive
+            };
           }
           setServers(mapa);
         }
@@ -116,8 +119,15 @@ function Alerts() {
                   {alert.is_resolved ? "Resuelta" : ALERT_LABELS[alert.type] || alert.type}
                 </span>
                 <span className="file-row__name">
-                  {servers[alert.server_id] || "Servidor eliminado"} · {alert.message}
+                  {servers[alert.server_id]?.name || "Servidor eliminado"} ·{" "}
+                  {alert.message}
                 </span>
+
+                {servers[alert.server_id]?.maintenanceActive && (
+                  <span className="status-pill settings-inline-pill">
+                    En mantenimiento
+                  </span>
+                )}
               </div>
 
               <span className="file-row__meta">{formatearFecha(alert.created_at)}</span>

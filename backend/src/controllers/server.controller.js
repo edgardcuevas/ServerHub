@@ -33,7 +33,7 @@ async function createServer(req, res) {
 
     } catch (error) {
 
-        res.status(400).json({
+        res.status(error.statusCode || 400).json({
             success: false,
             message: error.message
         });
@@ -117,7 +117,7 @@ async function updateServer(req, res) {
 
     } catch (error) {
 
-        res.status(500).json({
+        res.status(error.statusCode || 500).json({
             success: false,
             message: error.message
         });

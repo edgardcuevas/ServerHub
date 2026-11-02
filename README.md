@@ -9,7 +9,9 @@ Sistema web para registrar, monitorear y administrar servidores mediante un agen
 - Vinculación de agentes mediante claves temporales de 24 horas.
 - Heartbeats e información del sistema.
 - Métricas de CPU, RAM y disco, con historial y última medición.
-- Alertas para recursos por encima de 90% y agentes sin heartbeat durante más de 2 minutos.
+- Alertas para recursos por encima del umbral de cada servidor (90% por defecto) y agentes sin heartbeat durante más de 2 minutos.
+- Notificaciones por email (SMTP), webhook (JSON genérico, Slack o Discord) y Telegram, con reintentos desde una cola persistente.
+- Ventanas de mantenimiento puntuales para silenciar las alertas de un servidor mientras se reinicia o actualiza.
 - Dashboard agregado y consulta de alertas.
 - Sesiones administrativas temporales para operaciones remotas.
 - Gestión remota de servicios y archivos mediante comandos ejecutados por el agente.
@@ -34,6 +36,7 @@ El frontend consulta la API mediante HTTP. No hay WebSocket ni SSE: el dashboard
 | Base de datos | PostgreSQL mediante `pg` |
 | Agente | Node.js, Axios, systeminformation |
 | Seguridad | JWT, bcrypt, HMAC-SHA256, Joi, rate limit por IP en login y registro, rate limit por agente |
+| Notificaciones | nodemailer (SMTP), webhooks con firma HMAC y Telegram Bot API |
 | Tareas programadas | node-cron |
 
 ## Requisitos
@@ -125,6 +128,12 @@ Otras distribuciones con `systemd` pueden funcionar, pero no se validan. En Wind
 | POST | `/api/agent/register` | Registrar un agente |
 | POST | `/api/agent/heartbeat` | Recibir heartbeat del agente |
 | POST | `/api/agent/stats` | Recibir métricas |
+| GET/POST | `/api/notification-channels` | Listar o crear canales de notificación |
+| GET | `/api/notification-channels/capabilities` | Saber qué canales están disponibles |
+| PUT/DELETE | `/api/notification-channels/:id` | Editar o eliminar un canal |
+| POST | `/api/notification-channels/:id/test` | Enviar una notificación de prueba |
+| GET/POST | `/api/server/:id/maintenance-windows` | Listar o crear ventanas de mantenimiento |
+| DELETE | `/api/server/:id/maintenance-windows/:windowId` | Eliminar una ventana |
 
 La lista completa está en [DOCUMENTACION.md](DOCUMENTACION.md).
 
@@ -137,7 +146,7 @@ pruebas con el esquema ya aplicado. En CI corren en serie porque comparten la ba
 
 ## Limitaciones actuales
 
-- No hay un esquema base completo ni datos iniciales. `backend/migrations/` contiene solo migraciones de cambios concretos y se aplican a mano; las tablas base deben existir en PostgreSQL.
+- No hay un esquema base completo ni datos iniciales. `backend/migrations/` contiene solo migraciones de cambios concretos y se aplican a mano; las tablas base deben existir en PostgreSQL. La feature de Alertas 2.0 requiere aplicar `backend/migrations/20261024_alerting.sql` (umbrales, canales, cola y ventanas) tanto en la base real como en la de pruebas.
 - No hay configuración Docker implementada.
 - El frontend expone login, registro, dashboard, listado/detalle de servidores y generación de claves; la API contiene además operaciones remotas para servicios, archivos y comandos.
 - Backend y agente tienen suites de pruebas (`npm test`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e`). El frontend tiene pruebas de las utilidades y del cliente HTTP (`npm test`) y se valida además con `npm run build` y `npm run lint`.

@@ -8,6 +8,12 @@ const {
     "../services/alert.service"
 );
 
+const {
+    enqueueAlertEvents
+} = require(
+    "../services/notification.service"
+);
+
 const CRON_EXPRESSION =
     "*/5 * * * *";
 
@@ -50,13 +56,30 @@ async function runMetricAlerts(
     try {
 
         const resumen =
-            await evaluateMetricAlerts();
+            (await evaluateMetricAlerts()) || {};
+
+        let notified = 0;
+
+        try {
+
+            notified =
+                await enqueueAlertEvents(resumen);
+
+        } catch (error) {
+
+            logger.error(
+                "No se pudieron encolar las notificaciones de métricas",
+                { error: error.message }
+            );
+
+        }
 
         return {
             skipped: false,
             failed: false,
-            created: resumen.created,
-            resolved: resumen.resolved,
+            created: resumen.created ?? 0,
+            resolved: resumen.resolved ?? 0,
+            notified,
             execution
         };
 

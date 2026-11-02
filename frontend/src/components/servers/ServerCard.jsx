@@ -21,7 +21,11 @@ function ServerCard({ server, onEdit, onDelete }) {
 
       <div className="server-card__right">
         <span className="server-card__status">
-          {online ? "En línea" : "Sin conexión"}
+          {server.maintenanceActive
+            ? "Mantenimiento"
+            : online
+            ? "En línea"
+            : "Sin conexión"}
         </span>
 
         <div className="server-card__actions">

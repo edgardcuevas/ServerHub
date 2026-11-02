@@ -15,6 +15,7 @@ import Button from "../components/ui/Button";
 import Skeleton from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/toastContext";
 import AdminSessionButton from "../components/servers/AdminSessionButton";
+import MaintenanceWindowPanel from "../components/servers/MaintenanceWindowPanel";
 
 function ServerDetail() {
   const { id } = useParams();
@@ -356,6 +357,8 @@ async function verHistorialClaves() {
               )}
             </section>
           )}
+
+          <MaintenanceWindowPanel serverId={id} />
 
           <section className="section">
             <p className="section__eyebrow">Historial reciente</p>

@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { logout } from "../../services/authService";
 import Button from "../ui/Button";
 
@@ -22,6 +22,11 @@ function AppShell({ children }) {
           <span className="shell__brand-mark" />
           ServerHub
         </div>
+
+        <nav className="shell__nav">
+          <Link to="/dashboard">Dashboard</Link>
+          <Link to="/settings/notifications">Notificaciones</Link>
+        </nav>
 
         <Button variant="ghost" onClick={cerrarSesion}>
           Cerrar sesión

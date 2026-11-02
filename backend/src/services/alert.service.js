@@ -57,7 +57,9 @@ async function resolveAlert(
     await pool.query(
         `
         UPDATE alerts
-        SET is_resolved = true
+        SET
+            is_resolved = true,
+            resolved_at = CURRENT_TIMESTAMP
         WHERE server_id = $1
         AND type = $2
         AND is_resolved = false
@@ -91,10 +93,22 @@ async function evaluateMetricAlerts() {
                 a.server_id,
                 sm.cpu_usage,
                 sm.ram_usage,
-                sm.disk_usage
+                sm.disk_usage,
+                s.cpu_threshold,
+                s.ram_threshold,
+                s.disk_threshold
             FROM server_metrics sm
             INNER JOIN agents a
                 ON a.id = sm.agent_id
+            INNER JOIN servers s
+                ON s.id = a.server_id
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM maintenance_windows mw
+                WHERE mw.server_id = a.server_id
+                AND CURRENT_TIMESTAMP
+                    BETWEEN mw.starts_at AND mw.ends_at
+            )
             ORDER BY
                 sm.agent_id,
                 sm.created_at DESC
@@ -103,21 +117,24 @@ async function evaluateMetricAlerts() {
             SELECT
                 server_id,
                 'CPU_HIGH' AS type,
-                cpu_usage AS value,
+                cpu_usage::float8 AS value,
+                cpu_threshold::float8 AS threshold,
                 'CPU al ' || cpu_usage::float8 || '%' AS message
             FROM latest
             UNION ALL
             SELECT
                 server_id,
                 'RAM_HIGH',
-                ram_usage,
+                ram_usage::float8,
+                ram_threshold::float8,
                 'RAM al ' || ram_usage::float8 || '%'
             FROM latest
             UNION ALL
             SELECT
                 server_id,
                 'DISK_HIGH',
-                disk_usage,
+                disk_usage::float8,
+                disk_threshold::float8,
                 'Disco al ' || disk_usage::float8 || '%'
             FROM latest
         ),
@@ -133,7 +150,7 @@ async function evaluateMetricAlerts() {
                 m.type,
                 m.message
             FROM muestras m
-            WHERE m.value > 90
+            WHERE m.value > m.threshold
             AND NOT EXISTS (
                 SELECT 1
                 FROM alerts al
@@ -141,11 +158,13 @@ async function evaluateMetricAlerts() {
                 AND al.type = m.type
                 AND al.is_resolved = false
             )
-            RETURNING 1
+            RETURNING id, server_id, type, message
         ),
         resolved AS (
             UPDATE alerts al
-            SET is_resolved = true
+            SET
+                is_resolved = true,
+                resolved_at = CURRENT_TIMESTAMP
             WHERE al.is_resolved = false
             AND al.type IN
                 ('CPU_HIGH', 'RAM_HIGH', 'DISK_HIGH')
@@ -154,17 +173,36 @@ async function evaluateMetricAlerts() {
                 FROM muestras m
                 WHERE m.server_id = al.server_id
                 AND m.type = al.type
-                AND m.value <= 90
+                AND m.value <= m.threshold
             )
-            RETURNING 1
+            RETURNING
+                al.id,
+                al.server_id,
+                al.type,
+                al.message
         )
         SELECT
             (SELECT COUNT(*)::int FROM inserted) AS created,
-            (SELECT COUNT(*)::int FROM resolved) AS resolved
+            (SELECT COUNT(*)::int FROM resolved) AS resolved,
+            COALESCE(
+                (SELECT json_agg(i) FROM inserted i),
+                '[]'::json
+            ) AS created_alerts,
+            COALESCE(
+                (SELECT json_agg(r) FROM resolved r),
+                '[]'::json
+            ) AS resolved_alerts
         `
     );
 
-    return result.rows[0];
+    const resumen = result.rows[0];
+
+    return {
+        created: resumen.created,
+        resolved: resumen.resolved,
+        createdAlerts: resumen.created_alerts,
+        resolvedAlerts: resumen.resolved_alerts
+    };
 
 }
 
@@ -345,6 +383,13 @@ async function checkOfflineAgents() {
             WHERE a.last_seen IS NOT NULL
             AND a.last_seen <
                 CURRENT_TIMESTAMP - ($1 || ' minutes')::interval
+            AND NOT EXISTS (
+                SELECT 1
+                FROM maintenance_windows mw
+                WHERE mw.server_id = a.server_id
+                AND CURRENT_TIMESTAMP
+                    BETWEEN mw.starts_at AND mw.ends_at
+            )
         ),
         inserted AS (
             INSERT INTO alerts
@@ -365,11 +410,13 @@ async function checkOfflineAgents() {
                 AND al.type = 'AGENT_OFFLINE'
                 AND al.is_resolved = false
             )
-            RETURNING 1
+            RETURNING id, server_id, type, message
         ),
         resolved AS (
             UPDATE alerts al
-            SET is_resolved = true
+            SET
+                is_resolved = true,
+                resolved_at = CURRENT_TIMESTAMP
             WHERE al.type = 'AGENT_OFFLINE'
             AND al.is_resolved = false
             AND EXISTS (
@@ -380,11 +427,23 @@ async function checkOfflineAgents() {
                 AND a.last_seen >=
                     CURRENT_TIMESTAMP - ($1 || ' minutes')::interval
             )
-            RETURNING 1
+            RETURNING
+                al.id,
+                al.server_id,
+                al.type,
+                al.message
         )
         SELECT
             (SELECT COUNT(*)::int FROM inserted) AS created,
-            (SELECT COUNT(*)::int FROM resolved) AS resolved
+            (SELECT COUNT(*)::int FROM resolved) AS resolved,
+            COALESCE(
+                (SELECT json_agg(i) FROM inserted i),
+                '[]'::json
+            ) AS created_alerts,
+            COALESCE(
+                (SELECT json_agg(r) FROM resolved r),
+                '[]'::json
+            ) AS resolved_alerts
         `,
         [
             String(OFFLINE_THRESHOLD_MINUTES),
@@ -392,7 +451,14 @@ async function checkOfflineAgents() {
         ]
     );
 
-    return result.rows[0];
+    const resumen = result.rows[0];
+
+    return {
+        created: resumen.created,
+        resolved: resumen.resolved,
+        createdAlerts: resumen.created_alerts,
+        resolvedAlerts: resumen.resolved_alerts
+    };
 }
 
 async function getActiveAlerts(

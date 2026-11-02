@@ -6,6 +6,40 @@ const {
     createAuditLog
 } = require("./audit.service");
 
+/**
+ * Valida un umbral. Devuelve null cuando no se envia, para que
+ * el UPDATE conserve el valor actual con COALESCE.
+ */
+function parseThreshold(value) {
+
+    if (value === undefined || value === null || value === "") {
+
+        return null;
+
+    }
+
+    const threshold = Number(value);
+
+    if (
+        !Number.isInteger(threshold) ||
+        threshold < 1 ||
+        threshold > 100
+    ) {
+
+        const error = new Error(
+            "Los umbrales deben ser enteros entre 1 y 100"
+        );
+
+        error.statusCode = 400;
+
+        throw error;
+
+    }
+
+    return threshold;
+
+}
+
 async function createServer(userId, data) {
 
     const {
@@ -13,6 +47,10 @@ async function createServer(userId, data) {
         description,
         adminPassword
     } = data;
+
+    const cpuThreshold = parseThreshold(data.cpuThreshold) ?? 90;
+    const ramThreshold = parseThreshold(data.ramThreshold) ?? 90;
+    const diskThreshold = parseThreshold(data.diskThreshold) ?? 90;
 
     if (!name) {
         throw new Error(
@@ -39,16 +77,22 @@ async function createServer(userId, data) {
             user_id,
             name,
             description,
-            admin_password_hash
+            admin_password_hash,
+            cpu_threshold,
+            ram_threshold,
+            disk_threshold
         )
-        VALUES ($1, $2, $3, $4)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         RETURNING *
         `,
         [
             userId,
             name,
             description,
-            passwordHash
+            passwordHash,
+            cpuThreshold,
+            ramThreshold,
+            diskThreshold
         ]
     );
 
@@ -143,7 +187,17 @@ async function getServers(
             s.status,
             s.created_at,
             s.updated_at,
-            a.last_seen
+            s.cpu_threshold,
+            s.ram_threshold,
+            s.disk_threshold,
+            a.last_seen,
+            EXISTS (
+                SELECT 1
+                FROM maintenance_windows mw
+                WHERE mw.server_id = s.id
+                AND CURRENT_TIMESTAMP
+                    BETWEEN mw.starts_at AND mw.ends_at
+            ) AS maintenance_active
         FROM servers s
         LEFT JOIN agents a
             ON a.server_id = s.id
@@ -179,7 +233,8 @@ async function getServers(
 
         return {
             ...server,
-            connectionStatus
+            connectionStatus,
+            maintenanceActive: server.maintenance_active
         };
 
     });
@@ -207,6 +262,9 @@ async function getServerById(
             name,
             description,
             status,
+            cpu_threshold,
+            ram_threshold,
+            disk_threshold,
             created_at,
             updated_at
         FROM servers
@@ -228,6 +286,10 @@ async function updateServer(userId, serverId, data) {
 
     const { name, description, status } = data;
 
+    const cpuThreshold = parseThreshold(data.cpuThreshold);
+    const ramThreshold = parseThreshold(data.ramThreshold);
+    const diskThreshold = parseThreshold(data.diskThreshold);
+
     const result = await pool.query(
         `
         UPDATE servers
@@ -235,15 +297,21 @@ async function updateServer(userId, serverId, data) {
             name = $1,
             description = $2,
             status = $3,
+            cpu_threshold = COALESCE($4, cpu_threshold),
+            ram_threshold = COALESCE($5, ram_threshold),
+            disk_threshold = COALESCE($6, disk_threshold),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $4
-        AND user_id = $5
+        WHERE id = $7
+        AND user_id = $8
         RETURNING *
         `,
         [
             name,
             description,
             status,
+            cpuThreshold,
+            ramThreshold,
+            diskThreshold,
             serverId,
             userId
         ]

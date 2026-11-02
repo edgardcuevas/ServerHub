@@ -8,6 +8,7 @@ import ProtectedRoute from "./components/routing/ProtectedRoute";
 import GuestRoute from "./components/routing/GuestRoute";
 import { ToastProvider } from "./components/ui/Toast";
 import ServerAdmin from "./pages/ServerAdmin";
+import NotificationSettings from "./pages/NotificationSettings";
 
 function App() {
   return (
@@ -60,6 +61,15 @@ function App() {
     </ProtectedRoute>
   }
 />
+
+          <Route
+            path="/settings/notifications"
+            element={
+              <ProtectedRoute>
+                <NotificationSettings />
+              </ProtectedRoute>
+            }
+          />
 
           <Route path="*" element={<NotFound />} />
         </Routes>

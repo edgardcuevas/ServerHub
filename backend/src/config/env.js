@@ -199,5 +199,50 @@ module.exports = {
     SSH_HOST: process.env.SSH_HOST,
     SSH_PORT: process.env.SSH_PORT,
     SSH_USER: process.env.SSH_USER,
-    SSH_PASSWORD: process.env.SSH_PASSWORD
+    SSH_PASSWORD: process.env.SSH_PASSWORD,
+
+    /**
+     * SMTP para el canal de email. Si falta SMTP_HOST el canal
+     * se puede crear, pero el envio falla con un mensaje claro
+     * y la pantalla de ajustes lo marca como no disponible.
+     */
+    SMTP_HOST: process.env.SMTP_HOST,
+    SMTP_PORT: positiveIntFromEnv(
+        process.env.SMTP_PORT,
+        587
+    ),
+    SMTP_SECURE:
+        process.env.SMTP_SECURE === "true",
+    SMTP_USER: process.env.SMTP_USER,
+    SMTP_PASS: process.env.SMTP_PASS,
+    MAIL_FROM:
+        process.env.MAIL_FROM ||
+        "ServerHub <no-reply@serverhub.local>",
+
+    /**
+     * Telegram usa una URL fija; solo el token y el chat_id
+     * vienen del usuario. La base es configurable para poder
+     * apuntar a un servidor local en las pruebas.
+     */
+    TELEGRAM_API_BASE:
+        process.env.TELEGRAM_API_BASE ||
+        "https://api.telegram.org",
+
+    NOTIFICATION_BATCH_SIZE:
+        positiveIntFromEnv(
+            process.env.NOTIFICATION_BATCH_SIZE,
+            25
+        ),
+
+    NOTIFICATION_MAX_ATTEMPTS:
+        positiveIntFromEnv(
+            process.env.NOTIFICATION_MAX_ATTEMPTS,
+            3
+        ),
+
+    WEBHOOK_TIMEOUT_MS:
+        positiveIntFromEnv(
+            process.env.WEBHOOK_TIMEOUT_MS,
+            5000
+        )
 };
