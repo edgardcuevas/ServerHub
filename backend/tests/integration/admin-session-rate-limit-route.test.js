@@ -7,12 +7,10 @@
  * comprueba es el orden de los middlewares, la composicion
  * de la clave y el contrato de la respuesta.
  *
- * No se habilita trust proxy y no se usan cabeceras
- * X-Forwarded-For para simular IPs, de modo que req.ip es
- * siempre la direccion del socket. En estas pruebas todas
- * las peticiones comparten IP, y a proposito: la
- * independencia de IP se comprueba en las pruebas
- * unitarias, invocando el middleware con req.ip fijado.
+ * No se usan cabeceras X-Forwarded-For para simular IPs:
+ * todas las peticiones comparten la IP del socket. La
+ * resolucion de IP reenviada se comprueba por separado en
+ * las pruebas unitarias con trust proxy configurado.
  */
 
 const {

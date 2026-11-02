@@ -177,3 +177,9 @@ El mayor riesgo es que el agente corre como root con acceso a Docker: quien lo c
 - ¿Tu sistema ya tiene `Dockerfile`, o dejamos que el panel genere uno?
 - ¿Tienes un dominio de prueba para validar HTTPS real?
 - ¿Puedes tener a mano una VM Ubuntu y otra Fedora para las pruebas reales?
+
+## Registro
+
+| Fecha | Tarea | Prueba real |
+| --- | --- | --- |
+| 2026-11-01 | Fase 1 — Limpieza rápida | JWT_SECRET ausente rechaza el arranque; rate limit usa X-Forwarded-For con proxy configurado; E2E backend 81/81 y agente 12/12; login, dashboard y panel administrativo probados en navegador local; agente local 20 rotado y verificado. |

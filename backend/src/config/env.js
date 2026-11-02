@@ -17,6 +17,68 @@ const ADMIN_SESSION_PEPPER =
 const REFRESH_TOKEN_PEPPER =
     process.env.REFRESH_TOKEN_PEPPER;
 
+const JWT_SECRET =
+    process.env.JWT_SECRET;
+
+if (
+    typeof JWT_SECRET !== "string" ||
+    JWT_SECRET.trim() === ""
+) {
+
+    logger.error(
+        "❌ JWT_SECRET es obligatorio para iniciar el backend"
+    );
+
+    process.exit(1);
+
+}
+
+function trustProxyFromEnv(value) {
+
+    if (
+        value === undefined ||
+        value.trim() === ""
+    ) {
+
+        return false;
+
+    }
+
+    const normalized =
+        value.trim().toLowerCase();
+
+    if (normalized === "true") {
+        return true;
+    }
+
+    if (normalized === "false") {
+        return false;
+    }
+
+    if (/^\d+$/.test(normalized)) {
+
+        const hops =
+            Number(normalized);
+
+        if (Number.isSafeInteger(hops)) {
+            return hops;
+        }
+
+    }
+
+    logger.error(
+        "❌ TRUST_PROXY inválido: usa true, false o un número entero de saltos"
+    );
+
+    process.exit(1);
+
+}
+
+const TRUST_PROXY =
+    trustProxyFromEnv(
+        process.env.TRUST_PROXY
+    );
+
 /**
  * SameSite=None exige Secure: si no, el navegador descarta la
  * cookie. Se fuerza en ese caso para que un `none` mal
@@ -149,7 +211,7 @@ module.exports = {
     DB_PORT: process.env.DB_PORT,
     DB_NAME: process.env.DB_NAME,
     DB_USER: process.env.DB_USER,
-    JWT_SECRET: process.env.JWT_SECRET,
+    JWT_SECRET,
     DB_PASSWORD: process.env.DB_PASSWORD,
 
     DB_POOL_MAX: positiveIntFromEnv(
@@ -194,12 +256,9 @@ module.exports = {
     COOKIE_SAMESITE,
     COOKIE_SECURE,
 
-    AGENT_AUTH_MODE,
+    TRUST_PROXY,
 
-    SSH_HOST: process.env.SSH_HOST,
-    SSH_PORT: process.env.SSH_PORT,
-    SSH_USER: process.env.SSH_USER,
-    SSH_PASSWORD: process.env.SSH_PASSWORD,
+    AGENT_AUTH_MODE,
 
     /**
      * SMTP para el canal de email. Si falta SMTP_HOST el canal

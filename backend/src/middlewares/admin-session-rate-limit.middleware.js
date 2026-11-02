@@ -41,9 +41,8 @@
  * No se leen X-Forwarded-For, X-Real-IP ni
  * CF-Connecting-IP a mano: la IP la resuelve
  * express-rate-limit desde req.ip, que es la unica fuente
- * que Express considera fiable segun su configuracion de
- * trust proxy. No se usa un Map propio, no se habilita
- * trust proxy y no se depende de req.agent.
+ * que Express considera fiable segun TRUST_PROXY. No se usa
+ * un Map propio ni se depende de req.agent.
  */
 
 const {

@@ -3,6 +3,9 @@ const cors = require("cors");
 const helmet = require("helmet");
 const cookieParser =
     require("cookie-parser");
+const {
+    TRUST_PROXY
+} = require("./config/env");
 
 const {
     csrfProtection
@@ -57,6 +60,11 @@ const maintenanceRoutes =
     );
 
 const app = express();
+
+app.set(
+    "trust proxy",
+    TRUST_PROXY
+);
 
 /**
  * helmet va primero, antes de CORS y de las rutas, para que sus

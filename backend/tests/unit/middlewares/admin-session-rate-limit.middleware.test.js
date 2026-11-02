@@ -3,10 +3,9 @@
  *
  * No usan PostgreSQL ni Express salvo supertest para la
  * mayoria de los casos. El caso de IPs distintas invoca
- * el middleware directamente con un req fabricated, porque
- * simular req.ip a traves de cabeceras seria mentir sobre
- * lo que hace Express: req.ip depende de trust proxy, que
- * aqui no esta configurado y no debe estarlo.
+ * el middleware directamente con un req fabricado; la
+ * resolucion de X-Forwarded-For se prueba por separado con
+ * una app Express que configura trust proxy.
  *
  * Cada caso crea su propia instancia del limitador para no
  * compartir contadores.

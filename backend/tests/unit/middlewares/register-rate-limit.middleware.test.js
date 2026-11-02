@@ -42,6 +42,10 @@ function buildApp(options) {
     const app =
         express();
 
+    if (options.trustProxy !== undefined) {
+        app.set("trust proxy", options.trustProxy);
+    }
+
     app.use(
         express.json()
     );
@@ -134,6 +138,41 @@ test(
             rechazado.status,
             429
         );
+
+    }
+);
+
+test(
+    "usa X-Forwarded-For solo cuando se configura el proxy de confianza",
+    async () => {
+
+        const app =
+            buildApp({
+                limit: 1,
+                trustProxy: 1
+            });
+
+        const primero =
+            await request(app)
+                .post("/register")
+                .set("X-Forwarded-For", "198.51.100.10")
+                .send({});
+
+        const repetido =
+            await request(app)
+                .post("/register")
+                .set("X-Forwarded-For", "198.51.100.10")
+                .send({});
+
+        const otraIp =
+            await request(app)
+                .post("/register")
+                .set("X-Forwarded-For", "198.51.100.11")
+                .send({});
+
+        assert.equal(primero.status, 201);
+        assert.equal(repetido.status, 429);
+        assert.equal(otraIp.status, 201);
 
     }
 );

@@ -23,8 +23,8 @@
  *   que Express considera fiable segun su configuracion de
  *   trust proxy. Leer esas cabeceras manualmente permitiria
  *   a un cliente falsear su identidad y evadir el limite.
- * - No se habilita trust proxy. Eso depende de la topologia
- *   real de despliegue y se documenta aparte.
+ * - La IP solo acepta cabeceras reenviadas si TRUST_PROXY
+ *   configura la topologia real de despliegue.
  * - IPv6 se agrupa por prefijo con ipKeyGenerator, que es la
  *   forma segura de evitar que un atacante disponga de miles
  *   de direcciones IPv6 para multiplicar su cuota.

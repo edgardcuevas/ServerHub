@@ -146,7 +146,7 @@ Otras distribuciones con `systemd` pueden funcionar, pero no se consideran sopor
 
 ### Backend: `.env`
 
-Copia `backend/.env.example` a `backend/.env` y cambia los valores de ejemplo. El backend no arranca si faltan `ADMIN_SESSION_TOKEN_PEPPER` o `REFRESH_TOKEN_PEPPER`, si no son cadenas de al menos 64 caracteres hexadecimales o si coinciden entre si o con `JWT_SECRET`. `JWT_SECRET` no se valida al arrancar, pero sin el el login no puede firmar el access token.
+Copia `backend/.env.example` a `backend/.env` y cambia los valores de ejemplo. El backend no arranca si falta `JWT_SECRET`, si faltan `ADMIN_SESSION_TOKEN_PEPPER` o `REFRESH_TOKEN_PEPPER`, si estos no son cadenas de al menos 64 caracteres hexadecimales o si coinciden entre si o con `JWT_SECRET`.
 
 | Variable | Uso | Valor por defecto |
 |---|---|---|
@@ -154,6 +154,7 @@ Copia `backend/.env.example` a `backend/.env` y cambia los valores de ejemplo. E
 | `NODE_ENV` | `development` o `production`; afecta a HSTS y a `Secure` | Sin valor |
 | `LOG_LEVEL` | Nivel minimo de los logs: `error`, `warn`, `info` o `debug` | `info` |
 | `FRONTEND_URL` | Origen permitido por CORS con credenciales | `http://localhost:5173` |
+| `TRUST_PROXY` | Proxy de confianza: `false`, `true` o cantidad de saltos | `false` |
 | `DB_HOST` | Host PostgreSQL | Sin valor en codigo |
 | `DB_PORT` | Puerto PostgreSQL | Sin valor en codigo |
 | `DB_NAME` | Base de datos | Sin valor en codigo |
@@ -182,12 +183,10 @@ Copia `backend/.env.example` a `backend/.env` y cambia los valores de ejemplo. E
 | `COOKIE_SAMESITE` | `SameSite` de las cookies de sesion: `lax`, `strict` o `none` | `lax` |
 | `COOKIE_SECURE` | Marca `Secure` en las cookies. `none` la fuerza | `true` en produccion |
 | `AGENT_AUTH_MODE` | `legacy` acepta la firma antigua del agente; `strict` solo la nueva | `legacy` |
-| `SSH_HOST` | Configuracion SSH disponible | Sin valor en codigo |
-| `SSH_PORT` | Configuracion SSH disponible | Sin valor en codigo |
-| `SSH_USER` | Configuracion SSH disponible | Sin valor en codigo |
-| `SSH_PASSWORD` | Configuracion SSH disponible | Sin valor en codigo |
 
-El codigo carga estas variables con `dotenv`. Las variables SSH existen en la configuracion, pero las operaciones remotas actuales se ejecutan a traves del agente.
+`TRUST_PROXY=true` confia en todos los proxies; usalo solo si el backend no es accesible directamente desde clientes. En topologias con varios saltos, configura el numero exacto de proxies confiables.
+
+El codigo carga estas variables con `dotenv`.
 
 ### Registro del backend
 
@@ -278,9 +277,9 @@ Cuatro decisiones que conviene conocer:
   es correcta, asi que dejarlo fuera de la cuota abriria una via de abuso.
 - **El limite es por IP y no por correo.** Si la cuota fuera por correo, un atacante
   podria bloquear a una victima sin conocer su contrasena.
-- **La IP se resuelve desde `req.ip`.** Si el backend se despliega detras de un proxy
-  inverso o un balanceador hay que activar `trust proxy` en Express; sin eso todas las
-  peticiones parecen venir de la IP del proxy. Ver la seccion de despliegue.
+- **La IP se resuelve desde `req.ip`.** `TRUST_PROXY` configura los proxies que Express
+  considera confiables; por defecto es `false`. Usa `true` solo si el backend no acepta
+  conexiones directas, o configura el numero exacto de saltos.
 - **Varias personas detras de la misma NAT comparten cuota.** Por eso el margen es amplio.
 
 #### El login no revela que correos existen
@@ -550,6 +549,7 @@ Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GE
 - `/register`: registro.
 - `/dashboard`: dashboard protegido.
 - `/servers/:id`: detalle protegido.
+- `/servers/:id/admin`: panel administrativo protegido por la sesion del usuario y una sesion administrativa del servidor.
 - `/`: redireccion a `/dashboard`.
 - Cualquier otra ruta muestra `NotFound`.
 
@@ -565,4 +565,4 @@ La sesion no se guarda en `localStorage`. `frontend/src/services/apiClient.js` c
 - `docker-compose.yml` esta vacio.
 - Las pruebas de integracion del backend requieren una base PostgreSQL dedicada configurada en `DATABASE_URL_TEST`.
 - El frontend no expone en sus rutas actuales todas las operaciones de archivos, servicios y comandos disponibles en la API.
-- La configuracion SSH y algunos servicios auxiliares existen en el backend, pero el flujo remoto implementado se realiza mediante el agente.
+- El proxy inverso no se detecta automaticamente: el operador debe ajustar `TRUST_PROXY` a su topologia.
