@@ -458,6 +458,8 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 | GET | `/api/server/:id/metrics` | JWT |
 | GET | `/api/server/:id/latest` | JWT |
 | GET | `/api/server/:id/agent` | JWT |
+| GET | `/api/server/:id/agent/update` | JWT + sesion administrativa |
+| POST | `/api/server/:id/agent/update` | JWT + sesion administrativa |
 | POST | `/api/server/:id/verify-password` | JWT |
 | GET | `/api/dashboard` | JWT |
 
@@ -473,6 +475,7 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 | POST | `/api/agent/heartbeat` | Agente |
 | POST | `/api/agent/stats` | Agente |
 | POST | `/api/agent/system-info` | Agente |
+| GET | `/api/agent/releases/:file` | Publico (firma Ed25519) |
 | POST | `/api/agent/refresh-token` | Agente |
 | POST | `/api/agent/token-info` | Agente |
 | GET | `/api/alerts` | JWT |
@@ -541,7 +544,7 @@ Los canales aceptan `type` `email`, `webhook` o `telegram`. En la respuesta, el 
 | POST | `/api/agent/commands/complete` | Agente firmado |
 | GET | `/api/agent/commands/download/:id` | JWT y propiedad del servidor |
 
-Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM` y `UPLOAD_STREAM`.
+Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM` y `UPDATE_AGENT`.
 
 ## 11. Interfaz frontend
 

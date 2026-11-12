@@ -27,6 +27,12 @@ const {
     "./credentials.service"
 );
 
+const {
+    marcarArranqueCorrecto
+} = require(
+    "./update.service"
+);
+
 async function enviarInformacionSistema() {
 
     try {
@@ -76,6 +82,18 @@ await axios.post(
         logger.info(
             "💻 Información del sistema enviada"
         );
+
+        try {
+
+            marcarArranqueCorrecto();
+
+        } catch (error) {
+
+            logger.error(
+                `❌ No se pudo marcar el arranque: ${error.message}`
+            );
+
+        }
 
     } catch (error) {
 

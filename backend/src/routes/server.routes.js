@@ -62,6 +62,13 @@ const {
     "../middlewares/validate-params.middleware"
 );
 
+const {
+    getUpdateState,
+    requestUpdate
+} = require(
+    "../controllers/agent-update.controller"
+);
+
 /**
  * Valida los parametros de ruta enteros en TODO este router,
  * con una sola linea en vez de repetirlo en cada una de las
@@ -97,6 +104,20 @@ router.get(
     "/:id/agent",
     authenticate,
     getServerAgent
+);
+
+router.get(
+    "/:id/agent/update",
+    authenticate,
+    requireAdminSession,
+    getUpdateState
+);
+
+router.post(
+    "/:id/agent/update",
+    authenticate,
+    requireAdminSession,
+    requestUpdate
 );
 
 router.get("/:id", authenticate, getServerById);

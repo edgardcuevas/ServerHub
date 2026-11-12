@@ -30,6 +30,12 @@ const {
     "./command-executor.service"
 );
 
+const {
+    reiniciarServicio
+} = require(
+    "./update.service"
+);
+
 /**
  * consultarComandos() ya no esta y no debe volver: era una copia
  * casi identica de consultarComandosBatch() que nadie llamaba, y
@@ -117,19 +123,46 @@ async function ejecutarYCompletar(
             secret: credentials.agentSecret
         });
 
-    await axios.post(
-        `${config.apiUrl}/api/agent/commands/complete`,
-        resultPayload,
-        {
-            headers: {
-                "X-Agent-Token":
-                    credentials.agentToken,
+    try {
 
-                "X-Agent-Signature":
-                    resultSignature
+        await axios.post(
+            `${config.apiUrl}/api/agent/commands/complete`,
+            resultPayload,
+            {
+                headers: {
+                    "X-Agent-Token":
+                        credentials.agentToken,
+
+                    "X-Agent-Signature":
+                        resultSignature
+                }
             }
+        );
+
+    } finally {
+
+        /**
+         * El reinicio se lanza despues de reportar para que el
+         * panel sepa que la instalacion empezo. Si el reporte
+         * falla, el watchdog local devuelve la version anterior.
+         */
+        if (result?.restartRequired) {
+
+            try {
+
+                await reiniciarServicio();
+
+            } catch (error) {
+
+                logger.error(
+                    `❌ No se pudo reiniciar el servicio: ${error.message}`
+                );
+
+            }
+
         }
-    );
+
+    }
 
     logger.info(
         `✅ Comando ${command.command_type} finalizado con estado ${commandStatus}`

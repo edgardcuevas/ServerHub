@@ -21,6 +21,11 @@ const {
     "../services/file-transfer.service"
 );
 
+const agentUpdateService =
+    require(
+        "../services/agent-update.service"
+    );
+
 async function getPendingCommand(
     req,
     res
@@ -65,6 +70,21 @@ async function completeCommand(
                     req.body.status ||
                         "COMPLETED"
                 );
+
+        if (
+            command &&
+            command.command_type ===
+                "UPDATE_AGENT"
+        ) {
+
+            await agentUpdateService
+                .markUpdateStarted(
+                    command.id,
+                    command.result,
+                    command.status
+                );
+
+        }
 
         if (
             command &&

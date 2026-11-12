@@ -1,5 +1,7 @@
 require("dotenv").config();
 
+const path = require("path");
+
 const logger = require("../utils/logger");
 
 /**
@@ -183,6 +185,29 @@ if (
 const AGENT_AUTH_MODE =
     RAW_AGENT_AUTH_MODE;
 
+const AGENT_UPDATE_TIMEOUT_MS =
+    positiveIntFromEnv(
+        process.env.AGENT_UPDATE_TIMEOUT_MS,
+        60 * 1000
+    );
+
+/**
+ * El script de publicacion deja los paquetes y el manifiesto
+ * aqui. Se puede mover con AGENT_RELEASES_DIR para servir los
+ * paquetes desde otro volumen.
+ */
+const AGENT_RELEASES_DIR =
+    process.env.AGENT_RELEASES_DIR
+        ? path.resolve(
+            process.env.AGENT_RELEASES_DIR
+        )
+        : path.resolve(
+            __dirname,
+            "..",
+            "..",
+            "releases"
+        );
+
 /**
  * Numero entero positivo desde el entorno, o el valor por
  * defecto. Una variable vacia o mal puesta no debe reducir el
@@ -259,6 +284,10 @@ module.exports = {
     TRUST_PROXY,
 
     AGENT_AUTH_MODE,
+
+    AGENT_UPDATE_TIMEOUT_MS,
+
+    AGENT_RELEASES_DIR,
 
     /**
      * SMTP para el canal de email. Si falta SMTP_HOST el canal

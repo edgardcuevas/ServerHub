@@ -54,6 +54,12 @@ const {
     "./technology.service"
 );
 
+const {
+    actualizarAgente
+} = require(
+    "./update.service"
+);
+
 async function executeCommand(
     command
 ) {
@@ -207,6 +213,12 @@ async function executeCommand(
         case "REBOOT_SERVER":
 
     return await reiniciarServidor();
+
+        case "UPDATE_AGENT":
+
+    return await actualizarAgente(
+        command.payload
+    );
 
         case "DOWNLOAD_STREAM":
 

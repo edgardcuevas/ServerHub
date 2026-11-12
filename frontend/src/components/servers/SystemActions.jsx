@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useState, Fragment } from "react";
 import { waitForCommand } from "../../services/fileService";
 import { rebootServer } from "../../services/systemService";
+import AgentUpdatePanel from "./AgentUpdatePanel";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { useToast } from "../ui/toastContext";
@@ -40,6 +41,7 @@ function SystemActions({ serverId, adminToken }) {
   }
 
   return (
+    <Fragment>
     <section className="section">
       <div className="section__head">
         <h2 className="section__title">Sistema</h2>
@@ -64,6 +66,9 @@ function SystemActions({ serverId, adminToken }) {
         />
       )}
     </section>
+
+    <AgentUpdatePanel serverId={serverId} adminToken={adminToken} />
+  </Fragment>
   );
 }
 

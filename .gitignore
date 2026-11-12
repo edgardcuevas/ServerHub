@@ -13,6 +13,13 @@ dist/
 # Runtime del agente (lock de instancia única)
 serverhub-agent/src/runtime/
 
+# Paquetes firmados del agente (se generan con publish-update.js)
+backend/releases/*
+!backend/releases/.gitkeep
+
+# Clave privada de firma; la pública sí se versiona
+update-signing-key.pem
+
 # Archivos del sistema
 .DS_Store
 Thumbs.db

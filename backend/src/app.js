@@ -19,6 +19,11 @@ const registrationKeyRoutes =
     require("./routes/registration-key.routes");
 const agentRoutes =
     require("./routes/agent.routes");
+
+const agentReleaseRoutes =
+    require(
+        "./routes/agent-release.routes"
+    );
 const dashboardRoutes =
     require("./routes/dashboard.routes");
 const healthRoutes =
@@ -118,6 +123,10 @@ app.use(csrfProtection);
 app.use("/api/server", serverRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/registration-keys", registrationKeyRoutes);
+app.use(
+    "/api/agent/releases",
+    agentReleaseRoutes
+);
 app.use("/api/agent", agentRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/health", healthRoutes);
