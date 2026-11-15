@@ -13,6 +13,9 @@ dist/
 # Runtime del agente (lock de instancia única)
 serverhub-agent/src/runtime/
 
+# Copia de seguridad local del agente
+serverhub-agent.update-backup/
+
 # Paquetes firmados del agente (se generan con publish-update.js)
 backend/releases/*
 !backend/releases/.gitkeep

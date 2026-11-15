@@ -36,7 +36,20 @@ function leerArgumentos(
 
         if (clave === "self") {
 
-            valores.self = true;
+            if (
+                i + 1 < argv.length &&
+                !String(argv[i + 1]).startsWith("--")
+            ) {
+
+                valores.self = argv[i + 1];
+                i += 1;
+
+            } else {
+
+                valores.self = true;
+
+            }
+
             continue;
 
         }

@@ -835,15 +835,83 @@ async function actualizarAgente(
             version
         );
 
+        const updateStartedAt =
+            Date.now();
+
+        if (process.platform === "win32") {
+
+            const aplicador =
+                path.join(
+                    __dirname,
+                    "..",
+                    "..",
+                    "scripts",
+                    "update-apply.js"
+                );
+
+            const aplicadorTemporal =
+                path.join(
+                    os.tmpdir(),
+                    `serverhub-apply-${attemptId}.js`
+                );
+
+            fs.copyFileSync(
+                aplicador,
+                aplicadorTemporal
+            );
+
+            const hijo = spawn(
+                process.execPath,
+                [
+                    aplicadorTemporal,
+                    "--pid",
+                    String(process.pid),
+                    "--install-dir",
+                    INSTALL_DIR,
+                    "--staging-dir",
+                    staging,
+                    "--backup-dir",
+                    backupDir,
+                    "--target-version",
+                    version,
+                    "--marker",
+                    STARTED_MARKER,
+                    "--self",
+                    aplicadorTemporal
+                ],
+                {
+                    detached: true,
+                    stdio: "ignore"
+                }
+            );
+
+            hijo.unref();
+
+            await programarWatchdog({
+                attemptId,
+                backupDir,
+                targetVersion: version,
+                updateStartedAt
+            });
+
+            logger.info(
+                `📦 Paquete ${version} listo; reinicia el agente para aplicarlo`
+            );
+
+            return {
+                phase: "INSTALLED",
+                version,
+                restartRequired: true
+            };
+
+        }
+
         copiarRespaldo(
             INSTALL_DIR,
             backupDir
         );
 
         backupCreado = true;
-
-        const updateStartedAt =
-            Date.now();
 
         try {
 
@@ -926,13 +994,17 @@ async function actualizarAgente(
             }
         );
 
-        fs.rmSync(
-            staging,
-            {
-                recursive: true,
-                force: true
-            }
-        );
+        if (process.platform !== "win32") {
+
+            fs.rmSync(
+                staging,
+                {
+                    recursive: true,
+                    force: true
+                }
+            );
+
+        }
 
     }
 
