@@ -11,7 +11,10 @@ const {
 } = require("./credentials.service");
 
 
-async function renovarToken() {
+let renovacionEnCurso = null;
+
+async function ejecutarRenovacion() {
+
     const credentials =
     loadCredentials();
 
@@ -55,8 +58,36 @@ async function renovarToken() {
     );
 
     return response.data;
+
+}
+
+/**
+ * Una sola renovación a la vez: dos llamadas concurrentes
+ * compartirían el token viejo y la segunda recibiría 401.
+ */
+function renovarToken() {
+
+    if (!renovacionEnCurso) {
+
+        renovacionEnCurso =
+            ejecutarRenovacion()
+                .finally(() => {
+                    renovacionEnCurso = null;
+                });
+
+    }
+
+    return renovacionEnCurso;
+
+}
+
+function getRenovacionEnCurso() {
+
+    return renovacionEnCurso;
+
 }
 
 module.exports = {
-    renovarToken
+    renovarToken,
+    getRenovacionEnCurso
 };

@@ -259,3 +259,35 @@ test(
 
     }
 );
+
+test(
+    "probar un canal email sin SMTP responde 503",
+    async () => {
+
+        const user = await crearUsuario();
+
+        const channel = await service.createChannel(
+            user.id,
+            {
+                type: "email",
+                name: "Correo",
+                config: {
+                    address: "alertas@example.com"
+                }
+            }
+        );
+
+        await assert.rejects(
+            () => service.testChannel(
+                user.id,
+                channel.id
+            ),
+            (error) =>
+                error.statusCode === 503 &&
+                /SMTP no configurado/.test(
+                    error.message
+                )
+        );
+
+    }
+);

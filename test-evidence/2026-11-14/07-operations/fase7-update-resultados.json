@@ -1,0 +1,14 @@
+[
+  {
+    "id": "F7-15",
+    "desc": "Estado de actualizacion canUpdate=false (1.0.1)",
+    "ok": true,
+    "detail": "http=200 current=1.0.1 available=1.0.1 canUpdate=false"
+  },
+  {
+    "id": "F7-16",
+    "desc": "Solicitar version inexistente -> 404 claro",
+    "ok": true,
+    "detail": "http=404 msg=Esa versión no está publicada"
+  }
+]

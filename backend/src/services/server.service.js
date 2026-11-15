@@ -593,6 +593,68 @@ async function verifyServerPassword(
 
 }
 
+/**
+ * Encola un DECOMMISSION para el agente del servidor. El agente
+ * lo ejecutará en su siguiente sondeo y borrará sus credenciales.
+ * No se elimina nada aquí: la baja del servidor sigue siendo una
+ * acción aparte y el comando debe poder entregarse antes.
+ */
+async function requestAgentDecommission(
+    userId,
+    serverId
+) {
+
+    const result = await pool.query(
+        `
+        INSERT INTO agent_commands
+        (
+            agent_id,
+            command_type,
+            payload
+        )
+        SELECT
+            a.id,
+            'DECOMMISSION',
+            '{}'::jsonb
+        FROM agents a
+        INNER JOIN servers s
+            ON s.id = a.server_id
+        WHERE s.id = $1
+        AND s.user_id = $2
+        RETURNING *
+        `,
+        [
+            serverId,
+            userId
+        ]
+    );
+
+    const command = result.rows[0];
+
+    if (!command) {
+
+        const error = new Error(
+            "Agente no encontrado"
+        );
+
+        error.statusCode = 404;
+        throw error;
+
+    }
+
+    await createAuditLog(
+        "AGENT_DECOMMISSION_REQUESTED",
+        {
+            serverId,
+            userId,
+            agentId: command.agent_id
+        }
+    );
+
+    return command;
+
+}
+
 module.exports = {
     createServer,
     getServers,
@@ -602,5 +664,6 @@ module.exports = {
     getServerMetrics,
     getLatestMetrics,
     getServerAgent,
-    verifyServerPassword
+    verifyServerPassword,
+    requestAgentDecommission
 };

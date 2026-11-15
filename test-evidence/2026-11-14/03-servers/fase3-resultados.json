@@ -1,0 +1,163 @@
+﻿[
+    {
+        "ID":  "F3-01",
+        "Caso":  "Crear servidor con umbrales",
+        "HTTP":  201,
+        "OK":  true,
+        "Detalle":  "id=27"
+    },
+    {
+        "ID":  "F3-01b",
+        "Caso":  "Hash bcrypt almacenado",
+        "HTTP":  0,
+        "OK":  true,
+        "Detalle":  "prefijo=$2b$"
+    },
+    {
+        "ID":  "F3-02",
+        "Caso":  "Listado paginado y busqueda",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "total=2 devueltos=1"
+    },
+    {
+        "ID":  "F3-03a",
+        "Caso":  "GET servidor propio",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "id=27"
+    },
+    {
+        "ID":  "F3-03b",
+        "Caso":  "GET servidor ajeno",
+        "HTTP":  404,
+        "OK":  true,
+        "Detalle":  "sin fuga"
+    },
+    {
+        "ID":  "F3-04",
+        "Caso":  "Actualizar nombre/desc/umbrales",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "cpu=70 ram=71"
+    },
+    {
+        "ID":  "F3-05",
+        "Caso":  "Umbral invalido 150",
+        "HTTP":  400,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F3-06a",
+        "Caso":  "verify-password correcta",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "true"
+    },
+    {
+        "ID":  "F3-06b",
+        "Caso":  "verify-password incorrecta",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "false"
+    },
+    {
+        "ID":  "F3-07",
+        "Caso":  "Crear clave de registro",
+        "HTTP":  201,
+        "OK":  true,
+        "Detalle":  "expira_en=24h"
+    },
+    {
+        "ID":  "F3-07b",
+        "Caso":  "Clave para servidor con agente",
+        "HTTP":  500,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F3-08",
+        "Caso":  "Registro con clave invalida",
+        "HTTP":  400,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F3-09",
+        "Caso":  "Registro con clave ya usada",
+        "HTTP":  400,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F3-10",
+        "Caso":  "Registro con clave expirada",
+        "HTTP":  400,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F3-11",
+        "Caso":  "Admin session clave mala",
+        "HTTP":  401,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F3-12",
+        "Caso":  "Admin session clave buena",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "token=1e721abf... expires=2026-11-14T17:49:15.953Z"
+    },
+    {
+        "ID":  "F3-13",
+        "Caso":  "Segundo desbloqueo invalida el primero",
+        "HTTP":  401,
+        "OK":  true,
+        "Detalle":  "viejo=401 nuevo=200"
+    },
+    {
+        "ID":  "F3-14",
+        "Caso":  "Endpoint admin sin X-Admin-Session",
+        "HTTP":  200,
+        "OK":  false,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F3-15",
+        "Caso":  "Sesion admin expirada",
+        "HTTP":  401,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F3-16",
+        "Caso":  "Logout de sesion admin",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "reuso=401"
+    },
+    {
+        "ID":  "F3-17a",
+        "Caso":  "Borrar servidor desechable",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "id=27"
+    },
+    {
+        "ID":  "F3-17b",
+        "Caso":  "Servidor borrado no existe",
+        "HTTP":  404,
+        "OK":  true,
+        "Detalle":  "404"
+    },
+    {
+        "ID":  "F3-17d",
+        "Caso":  "Cascada de claves de registro",
+        "HTTP":  0,
+        "OK":  true,
+        "Detalle":  "restantes=0"
+    }
+]

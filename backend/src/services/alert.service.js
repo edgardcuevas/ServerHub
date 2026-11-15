@@ -432,10 +432,30 @@ async function checkOfflineAgents() {
                 al.server_id,
                 al.type,
                 al.message
+        ),
+        status_updated AS (
+            UPDATE servers s
+            SET status = CASE
+                WHEN a.last_seen >=
+                    CURRENT_TIMESTAMP - ($1 || ' minutes')::interval
+                THEN 'online'
+                ELSE 'offline'
+            END
+            FROM agents a
+            WHERE a.server_id = s.id
+            AND s.status IS DISTINCT FROM CASE
+                WHEN a.last_seen >=
+                    CURRENT_TIMESTAMP - ($1 || ' minutes')::interval
+                THEN 'online'
+                ELSE 'offline'
+            END
+            RETURNING s.id
         )
         SELECT
             (SELECT COUNT(*)::int FROM inserted) AS created,
             (SELECT COUNT(*)::int FROM resolved) AS resolved,
+            (SELECT COUNT(*)::int FROM status_updated)
+                AS status_updated,
             COALESCE(
                 (SELECT json_agg(i) FROM inserted i),
                 '[]'::json
@@ -456,6 +476,7 @@ async function checkOfflineAgents() {
     return {
         created: resumen.created,
         resolved: resumen.resolved,
+        statusUpdated: resumen.status_updated,
         createdAlerts: resumen.created_alerts,
         resolvedAlerts: resumen.resolved_alerts
     };

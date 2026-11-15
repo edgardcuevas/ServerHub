@@ -35,9 +35,12 @@ async function createKey(userId, serverId) {
 if (
     serverResult.rows.length === 0
 ) {
-    throw new Error(
+    const error = new Error(
         "Servidor no encontrado"
     );
+
+    error.statusCode = 404;
+    throw error;
 }
 
         const agentResult = await client.query(
@@ -50,9 +53,12 @@ if (
         );
 
         if (agentResult.rows.length > 0) {
-            throw new Error(
+            const error = new Error(
                 "Este servidor ya tiene un agente vinculado"
             );
+
+            error.statusCode = 409;
+            throw error;
         }
 
         await client.query(

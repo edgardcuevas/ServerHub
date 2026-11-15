@@ -36,6 +36,12 @@ const {
     "./update.service"
 );
 
+const {
+    decommissionAgent
+} = require(
+    "./decommission.service"
+);
+
 /**
  * consultarComandos() ya no esta y no debe volver: era una copia
  * casi identica de consultarComandosBatch() que nadie llamaba, y
@@ -162,6 +168,17 @@ async function ejecutarYCompletar(
 
         }
 
+        /**
+         * La baja se ejecuta después de reportar para que el
+         * panel vea el comando COMPLETED. A partir de aquí el
+         * agente borra sus credenciales y termina.
+         */
+        if (result?.decommission) {
+
+            decommissionAgent();
+
+        }
+
     }
 
     logger.info(
@@ -274,5 +291,6 @@ async function consultarComandosBatch() {
 }
 
 module.exports = {
+    ejecutarYCompletar,
     iniciarPollingComandos
 };

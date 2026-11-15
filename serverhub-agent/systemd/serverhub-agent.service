@@ -5,8 +5,11 @@ After=network-online.target
 
 [Service]
 Type=simple
-# El agente administra servicios y archivos de todo el sistema.
-# El usuario por defecto es root y no se restringe el filesystem.
+# ServerHub administra infraestructura completa: servicios, procesos,
+# archivos, reinicio y actualizaciones. Por eso corre como root y el
+# hardening reduce superficie de ataque sin recortar funciones.
+# Para limitar archivos, definir SERVERHUB_FILE_ROOTS (por ejemplo
+# /home:/srv); sin definirla se permite todo el sistema.
 User=@SERVICE_USER@
 Group=@SERVICE_GROUP@
 WorkingDirectory=@INSTALL_DIR@
@@ -16,6 +19,18 @@ ExecStart=@NODE_BIN@ @INSTALL_DIR@/src/index.js
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20
+
+# Endurecimiento compatible con la administración total.
+# No se usan ProtectSystem, ProtectHome ni PrivateTmp: bloquearían
+# la gestión de archivos, servicios y procesos del servidor.
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0022
 
 [Install]
 WantedBy=multi-user.target

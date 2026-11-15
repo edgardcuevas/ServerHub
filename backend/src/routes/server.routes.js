@@ -21,6 +21,7 @@ const {
     getServerMetrics,
     getLatestMetrics,
     getServerAgent,
+    decommissionAgent,
     verifyServerPassword,
     listServices,
     browseFiles,
@@ -60,6 +61,12 @@ const {
     validateIdParams
 } = require(
     "../middlewares/validate-params.middleware"
+);
+
+const {
+    validateFilePathInput
+} = require(
+    "../middlewares/file-path.middleware"
 );
 
 const {
@@ -120,6 +127,13 @@ router.post(
     requestUpdate
 );
 
+router.post(
+    "/:id/agent/decommission",
+    authenticate,
+    requireAdminSession,
+    decommissionAgent
+);
+
 router.get("/:id", authenticate, getServerById);
 
 router.put("/:id", authenticate, updateServer);
@@ -172,6 +186,7 @@ router.post(
     "/:id/files/browse",
     authenticate,
     requireAdminSession,
+    validateFilePathInput,
     browseFiles
 );
 
@@ -179,6 +194,7 @@ router.post(
     "/:id/files/search",
     authenticate,
     requireAdminSession,
+    validateFilePathInput,
     searchFiles
 );
 
@@ -186,6 +202,7 @@ router.post(
     "/:id/files/download",
     authenticate,
     requireAdminSession,
+    validateFilePathInput,
     downloadFile
 );
 
@@ -193,6 +210,7 @@ router.post(
     "/:id/files/upload",
     authenticate,
     requireAdminSession,
+    validateFilePathInput,
     uploadFile
 );
 
@@ -200,12 +218,14 @@ router.post(
     "/:id/files/create-folder",
     authenticate,
     requireAdminSession,
+    validateFilePathInput,
     createFolder
 );
 router.post(
     "/:id/files/rename",
     authenticate,
     requireAdminSession,
+    validateFilePathInput,
     renameFile
 );
 
@@ -213,6 +233,7 @@ router.post(
     "/:id/files/delete",
     authenticate,
     requireAdminSession,
+    validateFilePathInput,
     deleteFile
 );
 
@@ -220,6 +241,7 @@ router.post(
     "/:id/files/move",
     authenticate,
     requireAdminSession,
+    validateFilePathInput,
     moveFile
 );
 

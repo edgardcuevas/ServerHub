@@ -1,0 +1,50 @@
+﻿[
+    {
+        "ID":  "F5-01",
+        "Caso":  "Dashboard",
+        "OK":  true,
+        "Detalle":  "total=1 online=1 cpu=2.79 ram=41.72 disk=58.9"
+    },
+    {
+        "ID":  "F5-02",
+        "Caso":  "Ultima metrica",
+        "OK":  true,
+        "Detalle":  "cpu=2.20 ram=41.44 disk=58.91"
+    },
+    {
+        "ID":  "F5-03",
+        "Caso":  "Metricas (limite y orden)",
+        "OK":  false,
+        "Detalle":  "n=100 descendente=True"
+    },
+    {
+        "ID":  "F5-13a",
+        "Caso":  "GET /api/alerts",
+        "OK":  true,
+        "Detalle":  "n=3 nextCursor=False"
+    },
+    {
+        "ID":  "F5-13b",
+        "Caso":  "GET /api/alerts/active",
+        "OK":  true,
+        "Detalle":  "n=0"
+    },
+    {
+        "ID":  "F5-11a",
+        "Caso":  "Crear ventana de mantenimiento",
+        "OK":  true,
+        "Detalle":  "id=1 2026-11-14T17:35:40.267Z -\u003e 2026-11-14T17:55:40.267Z"
+    },
+    {
+        "ID":  "F5-12a",
+        "Caso":  "Borrar ventana",
+        "OK":  true,
+        "Detalle":  "id=1"
+    },
+    {
+        "ID":  "F5-12d",
+        "Caso":  "Listado de ventanas vacio",
+        "OK":  true,
+        "Detalle":  "n=0"
+    }
+]

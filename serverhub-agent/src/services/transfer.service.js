@@ -28,6 +28,12 @@ const {
     "../utils/nonce"
 );
 
+const {
+    resolveSafePath
+} = require(
+    "../utils/path-safety"
+);
+
 async function streamDownload(
     transferId,
     filePath
@@ -41,9 +47,14 @@ async function streamDownload(
 
             try {
 
+                const safePath =
+                    await resolveSafePath(
+                        filePath
+                    );
+
                 const stream =
                     fs.createReadStream(
-                        filePath
+                        safePath
                     );
 
                 const credentials =
@@ -133,6 +144,12 @@ async function streamUpload(
         );
     }
 
+    const safePath =
+        await resolveSafePath(
+            filePath,
+            { allowMissingLeaf: true }
+        );
+
     const credentials =
         loadCredentials();
 
@@ -201,7 +218,7 @@ async function streamUpload(
 
     const fileStream =
         fs.createWriteStream(
-            filePath
+            safePath
         );
 
     try {
@@ -236,7 +253,7 @@ async function streamUpload(
     return {
         success: true,
         transferId,
-        filePath,
+        filePath: safePath,
         bytesWritten:
             fileStream.bytesWritten
     };

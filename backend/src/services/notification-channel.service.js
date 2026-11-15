@@ -365,6 +365,20 @@ async function testChannel(userId, channelId) {
 
     }
 
+    if (
+        channel.type === "email" &&
+        !emailNotifier.isEmailConfigured()
+    ) {
+
+        const error = new Error(
+            "SMTP no configurado: define SMTP_HOST para enviar correos"
+        );
+
+        error.statusCode = 503;
+        throw error;
+
+    }
+
     await notificationService.sendTest(channel);
 
     return {

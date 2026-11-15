@@ -37,6 +37,12 @@ const {
     "../middlewares/validate-params.middleware"
 );
 
+const {
+    validateFilePathInput
+} = require(
+    "../middlewares/file-path.middleware"
+);
+
 /*
  * DOWNLOAD
  */
@@ -46,6 +52,7 @@ router.post(
     authenticate,
     validateIdParams(),
     requireAdminSession,
+    validateFilePathInput,
     createDownloadTransfer
 );
 
@@ -65,6 +72,7 @@ router.post(
     authenticate,
     validateIdParams(),
     requireAdminSession,
+    validateFilePathInput,
     createUploadTransfer
 );
 

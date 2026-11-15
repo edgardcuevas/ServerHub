@@ -1,0 +1,20 @@
+[
+  {
+    "id": "F9-03a",
+    "desc": "Corte de red genera AGENT_OFFLINE",
+    "ok": true,
+    "detail": "alert_id=523 wait=60s"
+  },
+  {
+    "id": "F9-03b",
+    "desc": "Agente se recupera tras reconexion",
+    "ok": true,
+    "detail": "last_seen=Sat Nov 14 2026 12:35:12 GMT-0600 (Central Standard Time)"
+  },
+  {
+    "id": "F9-03c",
+    "desc": "Alerta AGENT_OFFLINE se resuelve",
+    "ok": true,
+    "detail": "resolved_count=1 alert_resolved=true at=Sat Nov 14 2026 12:35:16 GMT-0600 (Central Standard Time)"
+  }
+]

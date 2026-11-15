@@ -675,6 +675,110 @@ test(
 );
 
 test(
+    "POST /api/server/:id/agent/decommission encola la baja",
+    async () => {
+
+        const sinSesion =
+            await autorizado(
+                request(app)
+                    .post(
+                        `/api/server/${servidor.id}/agent/decommission`
+                    )
+            );
+
+        assert.equal(
+            sinSesion.status,
+            401
+        );
+
+        const sesionAjena =
+            await createAdminSession(
+                otroUsuario.id,
+                servidorAjeno.id
+            );
+
+        const sinAgente =
+            await autorizado(
+                request(app)
+                    .post(
+                        `/api/server/${servidorAjeno.id}/agent/decommission`
+                    )
+                    .set(
+                        "x-admin-session",
+                        sesionAjena.token
+                    ),
+                tokenAjeno
+            );
+
+        assert.equal(
+            sinAgente.status,
+            404
+        );
+
+        assert.equal(
+            sinAgente.body.success,
+            false
+        );
+
+        const ajeno =
+            await autorizado(
+                request(app)
+                    .post(
+                        `/api/server/${servidor.id}/agent/decommission`
+                    )
+                    .set(
+                        "x-admin-session",
+                        adminToken
+                    ),
+                tokenAjeno
+            );
+
+        assert.equal(
+            ajeno.status,
+            401
+        );
+
+        const conSesion =
+            await autorizado(
+                request(app)
+                    .post(
+                        `/api/server/${servidor.id}/agent/decommission`
+                    )
+                    .set(
+                        "x-admin-session",
+                        adminToken
+                    )
+            );
+
+        assert.equal(
+            conSesion.status,
+            201
+        );
+
+        assert.equal(
+            conSesion.body.success,
+            true
+        );
+
+        assert.equal(
+            conSesion.body.command.command_type,
+            "DECOMMISSION"
+        );
+
+        assert.equal(
+            Number(conSesion.body.command.agent_id),
+            agente.id
+        );
+
+        assert.equal(
+            conSesion.body.command.status,
+            "PENDING"
+        );
+
+    }
+);
+
+test(
     "DELETE /api/server/:id elimina el servidor propio",
     async () => {
 

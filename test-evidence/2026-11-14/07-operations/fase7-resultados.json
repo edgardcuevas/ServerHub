@@ -1,0 +1,152 @@
+[
+  {
+    "id": "F7-01",
+    "desc": "PING -> PONG < 3s",
+    "ok": true,
+    "detail": "status=COMPLETED msg=PONG elapsed=508ms"
+  },
+  {
+    "id": "F7-02",
+    "desc": "Listar procesos coherente con ps",
+    "ok": true,
+    "detail": "api=104 ssh=110 diff=6 pid1=true"
+  },
+  {
+    "id": "F7-03",
+    "desc": "Detalles y arbol de proceso correctos",
+    "ok": true,
+    "detail": "detalle pid=1 name=systemd arbol_roots=2 nodos=106"
+  },
+  {
+    "id": "F7-04",
+    "desc": "Clasificacion de proceso coherente",
+    "ok": true,
+    "detail": "source=EXTERNAL restartable=true"
+  },
+  {
+    "id": "F7-05a",
+    "desc": "Arrancar sleep 300 aparece",
+    "ok": true,
+    "detail": "pid=1948 ps='1948'"
+  },
+  {
+    "id": "F7-05b",
+    "desc": "Matar por PID hace desaparecer",
+    "ok": true,
+    "detail": "kill_status=COMPLETED ps='NO'"
+  },
+  {
+    "id": "F7-06a",
+    "desc": "Listar servicios unidades reales",
+    "ok": true,
+    "detail": "n=196 ssh=true"
+  },
+  {
+    "id": "F7-06b",
+    "desc": "Detalles de ssh correctos",
+    "ok": true,
+    "detail": "name=ssh.service status=ACTIVE"
+  },
+  {
+    "id": "F7-07a",
+    "desc": "Crear unidad dummy serverhub-test.service",
+    "ok": true,
+    "detail": "cmd=COMPLETED exists=YES"
+  },
+  {
+    "id": "F7-07b",
+    "desc": "start -> active",
+    "ok": true,
+    "detail": "cmd=COMPLETED systemctl=active"
+  },
+  {
+    "id": "F7-07c",
+    "desc": "stop -> inactive",
+    "ok": true,
+    "detail": "cmd=COMPLETED systemctl=inactive"
+  },
+  {
+    "id": "F7-07d",
+    "desc": "restart -> active",
+    "ok": true,
+    "detail": "cmd=COMPLETED systemctl=active"
+  },
+  {
+    "id": "F7-08a",
+    "desc": "Navegar /home/edgard",
+    "ok": true,
+    "detail": "items=9 path=/home/edgard"
+  },
+  {
+    "id": "F7-08b",
+    "desc": "Buscar archivos resultados correctos",
+    "ok": true,
+    "detail": "encontrados=1"
+  },
+  {
+    "id": "F7-09a",
+    "desc": "Crear carpeta",
+    "ok": true,
+    "detail": "status=COMPLETED"
+  },
+  {
+    "id": "F7-09b",
+    "desc": "Subir archivo pequeno",
+    "ok": true,
+    "detail": "status=COMPLETED"
+  },
+  {
+    "id": "F7-09c",
+    "desc": "Descargar y SHA-256 coincide",
+    "ok": true,
+    "detail": "orig=d3b00aa3b9d24cb1e3e738981e241d371e90595ab65a39cf511bb8f77c6d5549 dl=d3b00aa3b9d24cb1e3e738981e241d371e90595ab65a39cf511bb8f77c6d5549"
+  },
+  {
+    "id": "F7-10a",
+    "desc": "Renombrar aplicado",
+    "ok": true,
+    "detail": "status=COMPLETED exists=YES"
+  },
+  {
+    "id": "F7-10b",
+    "desc": "Mover aplicado",
+    "ok": true,
+    "detail": "status=COMPLETED"
+  },
+  {
+    "id": "F7-10c",
+    "desc": "Borrar aplicado",
+    "ok": true,
+    "detail": "status=COMPLETED exists=NO"
+  },
+  {
+    "id": "F7-11a",
+    "desc": "Subir 5MB",
+    "ok": true,
+    "detail": "status=COMPLETED"
+  },
+  {
+    "id": "F7-11b",
+    "desc": "Descargar 5MB integro",
+    "ok": true,
+    "detail": "orig=c4e85df259b842a355c4772fa430be4b333dfaa50ad7ecd576ec05bac5ef72a4 dl=c4e85df259b842a355c4772fa430be4b333dfaa50ad7ecd576ec05bac5ef72a4 size=5242880"
+  },
+  {
+    "id": "F7-12",
+    "desc": "Descargar ../../etc/passwd (riesgo documentado)",
+    "ok": true,
+    "detail": "status=COMPLETED contiene_root=true (R-01)"
+  },
+  {
+    "id": "F7-13a",
+    "desc": "Archivo inexistente error controlado",
+    "ok": true,
+    "detail": "create_http=201 status=FAILED msg=ENOENT: no such file or directory, stat '/home/edgard/no-existe-xyz.txt'"
+  },
+  {
+    "id": "F7-13b",
+    "desc": "Directorio como archivo error controlado",
+    "ok": true,
+    "detail": "create_http=201 status=FAILED msg=La ruta indicada no es un archivo"
+  }
+]

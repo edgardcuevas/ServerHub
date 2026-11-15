@@ -259,12 +259,31 @@ function normalizeRegistrationError(error) {
 
 async function heartbeat(agentToken) {
 
+    /**
+     * El heartbeat es la única señal fiable de que el agente
+     * está vivo. Se actualiza `servers.status` en la misma
+     * sentencia para que la columna no se quede en `offline`
+     * mientras `connectionStatus` ya dice `online`.
+     */
     const result = await pool.query(
         `
-        UPDATE agents
-        SET last_seen = CURRENT_TIMESTAMP
-        WHERE agent_token = $1
-        RETURNING *
+        WITH updated_agent AS (
+            UPDATE agents
+            SET last_seen = CURRENT_TIMESTAMP
+            WHERE agent_token = $1
+            RETURNING *
+        ),
+        updated_server AS (
+            UPDATE servers s
+            SET status = 'online'
+            WHERE s.id IN (
+                SELECT server_id
+                FROM updated_agent
+            )
+            RETURNING s.id
+        )
+        SELECT *
+        FROM updated_agent
         `,
         [agentToken]
     );

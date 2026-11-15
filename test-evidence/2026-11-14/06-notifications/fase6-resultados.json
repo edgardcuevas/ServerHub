@@ -1,0 +1,98 @@
+[
+  {
+    "id": "F6-01",
+    "desc": "Capabilities",
+    "ok": true,
+    "detail": "HTTP 200 {\"email\":false,\"webhook\":true,\"telegram\":true}"
+  },
+  {
+    "id": "F6-02a",
+    "desc": "Crear canal email sin SMTP",
+    "ok": true,
+    "detail": "HTTP 201 id=1"
+  },
+  {
+    "id": "F6-02b",
+    "desc": "Envio email falla con error claro",
+    "ok": true,
+    "detail": "HTTP 500 SMTP no configurado: define SMTP_HOST para enviar correos"
+  },
+  {
+    "id": "F6-03",
+    "desc": "Webhook a IP privada bloqueado",
+    "ok": true,
+    "detail": "HTTP 400 La URL del webhook no puede apuntar a una dirección privada"
+  },
+  {
+    "id": "F6-04",
+    "desc": "Crear webhook publico y enmascarar secreto",
+    "ok": true,
+    "detail": "HTTP 201 id=2 devuelto=\"••••••\" db_ok=true"
+  },
+  {
+    "id": "F6-05",
+    "desc": "Test real + firma HMAC verificable",
+    "ok": true,
+    "detail": "HTTP 200 recibidos=1 body=true evento=true firma=true"
+  },
+  {
+    "id": "F6-08a",
+    "desc": "Editar con secreto enmascarado conserva el anterior",
+    "ok": true,
+    "detail": "HTTP 200 nombre=\"E2E Webhook publico editado\" secreto_conservado=true"
+  },
+  {
+    "id": "F6-08b",
+    "desc": "Tras editar sigue firmando con el secreto original",
+    "ok": true,
+    "detail": "HTTP 200 recibidos=1 firma=true"
+  },
+  {
+    "id": "F6-06a",
+    "desc": "Alerta real encolada y enviada",
+    "ok": true,
+    "detail": "created=3 encoladas=3 dispatch={\"processed\":3,\"sent\":3,\"failed\":0} outbox_sent=3"
+  },
+  {
+    "id": "F6-06b",
+    "desc": "Eventos created llegan al receptor publico",
+    "ok": true,
+    "detail": "recibidos_created=3"
+  },
+  {
+    "id": "F6-06c",
+    "desc": "Eventos resolved tambien se envian",
+    "ok": true,
+    "detail": "resolved=3 outbox_resolved_sent=3"
+  },
+  {
+    "id": "F6-07a",
+    "desc": "Crear canal a URL publica inaccesible",
+    "ok": true,
+    "detail": "HTTP 201 id=3"
+  },
+  {
+    "id": "F6-07b",
+    "desc": "Reintentos con backoff y estado final failed",
+    "ok": true,
+    "detail": "encoladas=3 failed=3 attempts=3,3,3 error=\"El webhook respondió 500: \""
+  },
+  {
+    "id": "F6-10",
+    "desc": "Aislamiento de canales entre usuarios",
+    "ok": true,
+    "detail": "registro=201 login=true lista_vacia=true PUT=404 DELETE=404 TEST=404 usuarioB=e2e.iso.20261114175026@serverhub.test"
+  },
+  {
+    "id": "F6-09",
+    "desc": "Borrar canales detiene las notificaciones",
+    "ok": false,
+    "detail": "DELETE=200/200 encoladas=0 outbox_antes=9 despues=0"
+  },
+  {
+    "id": "F6-09b",
+    "desc": "Listado final sin canales",
+    "ok": true,
+    "detail": "n=0"
+  }
+]

@@ -7,6 +7,8 @@ const {
     TRUST_PROXY
 } = require("./config/env");
 
+const logger = require("./utils/logger");
+
 const {
     csrfProtection
 } = require(
@@ -141,4 +143,79 @@ app.use(
     notificationChannelRoutes
 );
 app.use("/api/server", maintenanceRoutes);
+
+/**
+ * Contrato de error uniforme: siempre JSON, nunca HTML ni
+ * stack traces. Las rutas y controladores ya responden JSON;
+ * esto cubre rutas inexistentes y errores no controlados
+ * (incluido el body JSON mal formado).
+ */
+app.use((req, res) => {
+
+    return res.status(404).json({
+        success: false,
+        code: "NOT_FOUND",
+        message: "Ruta no encontrada"
+    });
+
+});
+
+app.use((error, req, res, next) => {
+
+    if (res.headersSent) {
+        return next(error);
+    }
+
+    if (error.type === "entity.parse.failed") {
+
+        return res.status(400).json({
+            success: false,
+            code: "INVALID_JSON",
+            message: "JSON no válido"
+        });
+
+    }
+
+    if (error.type === "entity.too.large") {
+
+        return res.status(413).json({
+            success: false,
+            code: "PAYLOAD_TOO_LARGE",
+            message:
+                "Cuerpo de la petición demasiado grande"
+        });
+
+    }
+
+    const status =
+        error.statusCode ||
+        error.status ||
+        500;
+
+    if (status >= 500) {
+
+        logger.error(
+            "Error no controlado en la API",
+            error
+        );
+
+        return res.status(status).json({
+            success: false,
+            code: "INTERNAL_ERROR",
+            message:
+                "Error interno del servidor"
+        });
+
+    }
+
+    return res.status(status).json({
+        success: false,
+        code: "REQUEST_ERROR",
+        message:
+            error.message ||
+            "Solicitud no válida"
+    });
+
+});
+
 module.exports = app;

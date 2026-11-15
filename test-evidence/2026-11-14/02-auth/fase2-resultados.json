@@ -1,0 +1,100 @@
+﻿[
+    {
+        "ID":  "F2-01",
+        "Caso":  "Registro valido",
+        "HTTP":  201,
+        "OK":  true,
+        "Detalle":  "email=e2e.user.20261114112922@serverhub.test"
+    },
+    {
+        "ID":  "F2-02",
+        "Caso":  "Email duplicado",
+        "HTTP":  400,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F2-03",
+        "Caso":  "Contrasena debil",
+        "HTTP":  400,
+        "OK":  true,
+        "Detalle":  ""
+    },
+    {
+        "ID":  "F2-05",
+        "Caso":  "Login incorrecto",
+        "HTTP":  401,
+        "OK":  true,
+        "Detalle":  "rechazado"
+    },
+    {
+        "ID":  "F2-04",
+        "Caso":  "Login correcto",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "csrf=64 chars"
+    },
+    {
+        "ID":  "F2-07",
+        "Caso":  "GET /api/auth/profile",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "user=11"
+    },
+    {
+        "ID":  "F2-08a",
+        "Caso":  "POST sin X-CSRF-Token",
+        "HTTP":  200,
+        "OK":  false,
+        "Detalle":  "no bloqueo"
+    },
+    {
+        "ID":  "F2-08b",
+        "Caso":  "POST con X-CSRF-Token",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "ok"
+    },
+    {
+        "ID":  "F2-09a",
+        "Caso":  "Refresh valido",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "rotado=True"
+    },
+    {
+        "ID":  "F2-09b",
+        "Caso":  "Reutilizar refresh viejo",
+        "HTTP":  401,
+        "OK":  true,
+        "Detalle":  "rechazado"
+    },
+    {
+        "ID":  "F2-10a",
+        "Caso":  "Logout",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "cookies auth restantes=0"
+    },
+    {
+        "ID":  "F2-10b",
+        "Caso":  "Refresh tras logout",
+        "HTTP":  401,
+        "OK":  true,
+        "Detalle":  "rechazado"
+    },
+    {
+        "ID":  "F2-11",
+        "Caso":  "Usuario B accede al servidor 25",
+        "HTTP":  404,
+        "OK":  true,
+        "Detalle":  "sin fuga"
+    },
+    {
+        "ID":  "F2-12",
+        "Caso":  "Cabeceras helmet",
+        "HTTP":  200,
+        "OK":  true,
+        "Detalle":  "nosniff/frame/referrer/csp"
+    }
+]

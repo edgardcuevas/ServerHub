@@ -1,0 +1,32 @@
+[
+  {
+    "id": "F7-14a",
+    "desc": "Comando reboot creado",
+    "ok": true,
+    "detail": "http=201 cmd=485"
+  },
+  {
+    "id": "F7-14b",
+    "desc": "Comando reboot reporta COMPLETED",
+    "ok": true,
+    "detail": "status=COMPLETED result={\"action\":\"REBOOT_SERVER\",\"success\":true}"
+  },
+  {
+    "id": "F7-14c",
+    "desc": "VM reinicia y SSH vuelve",
+    "ok": true,
+    "detail": "up=true"
+  },
+  {
+    "id": "F7-14d",
+    "desc": "Agente vuelve solo tras reboot",
+    "ok": true,
+    "detail": "last_seen=Sat Nov 14 2026 12:07:21 GMT-0600 (Central Standard Time)"
+  },
+  {
+    "id": "F7-14e",
+    "desc": "Uptime reiniciado",
+    "ok": true,
+    "detail": "pre=3088.24 post=41.74"
+  }
+]

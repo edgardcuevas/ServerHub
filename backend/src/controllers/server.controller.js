@@ -800,6 +800,40 @@ async function getTechnologyDiscovery(
     }
 
 }
+async function decommissionAgent(
+    req,
+    res
+) {
+
+    try {
+
+        const command =
+            await serverService
+                .requestAgentDecommission(
+                    req.user.id,
+                    req.params.id
+                );
+
+        return res.status(201).json({
+            success: true,
+            command
+        });
+
+    } catch (error) {
+
+        return res
+            .status(
+                error.statusCode || 500
+            )
+            .json({
+                success: false,
+                message: error.message
+            });
+
+    }
+
+}
+
 module.exports = {
     getHealth,
     getLatestMetrics,
@@ -810,6 +844,7 @@ module.exports = {
     deleteServer,
     getServerMetrics,
     getServerAgent,
+    decommissionAgent,
     verifyServerPassword,
     listServices,
     browseFiles,

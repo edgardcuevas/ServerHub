@@ -220,6 +220,18 @@ async function executeCommand(
         command.payload
     );
 
+        case "DECOMMISSION":
+
+    /**
+     * No se sale aquí: el sondeo debe reportar el resultado y
+     * solo después borrar credenciales y terminar. Si no, el
+     * backend dejaría el comando IN_PROGRESS para siempre.
+     */
+    return {
+        success: true,
+        decommission: true
+    };
+
         case "DOWNLOAD_STREAM":
 
     return await streamDownload(

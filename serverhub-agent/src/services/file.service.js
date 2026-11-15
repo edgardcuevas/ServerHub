@@ -1,16 +1,18 @@
 const fs = require("fs");
 const path = require("path");
 
+const {
+    resolveSafePath,
+    getDefaultRoot
+} = require("../utils/path-safety");
+
 async function listarArchivos(
     currentPath
 ) {
 
     const targetPath =
-        currentPath ||
-        (
-            process.platform === "win32"
-                ? "C:\\"
-                : "/"
+        await resolveSafePath(
+            currentPath || getDefaultRoot()
         );
 
     const entries =
@@ -101,7 +103,7 @@ async function buscarArchivos(
     }
 
     const normalizedRootPath =
-        path.resolve(
+        await resolveSafePath(
             rootPath
         );
 
@@ -276,9 +278,14 @@ async function leerArchivo(
         );
     }
 
+    const safePath =
+        await resolveSafePath(
+            filePath
+        );
+
     const stats =
         await fs.promises.stat(
-            filePath
+            safePath
         );
 
     if (
@@ -291,15 +298,15 @@ async function leerArchivo(
 
     const buffer =
     await fs.promises.readFile(
-        filePath
+        safePath
     );
 
 return {
         fileName:
             path.basename(
-                filePath
+                safePath
             ),
-        filePath,
+        filePath: safePath,
         size:
             stats.size,
         content:
@@ -338,19 +345,25 @@ async function escribirArchivo(
             "base64"
         );
 
+    const safePath =
+        await resolveSafePath(
+            filePath,
+            { allowMissingLeaf: true }
+        );
+
     await fs.promises.writeFile(
-        filePath,
+        safePath,
         buffer
     );
 
     const stats =
         await fs.promises.stat(
-            filePath
+            safePath
         );
 
     return {
         success: true,
-        filePath,
+        filePath: safePath,
         size: stats.size
     };
 
@@ -369,8 +382,14 @@ async function crearCarpeta(
         );
     }
 
+    const safePath =
+        await resolveSafePath(
+            folderPath,
+            { allowMissingLeaf: true }
+        );
+
     await fs.promises.mkdir(
-        folderPath,
+        safePath,
         {
             recursive: true
         }
@@ -378,7 +397,7 @@ async function crearCarpeta(
 
     return {
         success: true,
-        path: folderPath
+        path: safePath
     };
 
 }
@@ -406,15 +425,26 @@ async function renombrar(
         );
     }
 
+    const safeOldPath =
+        await resolveSafePath(
+            oldPath
+        );
+
+    const safeNewPath =
+        await resolveSafePath(
+            newPath,
+            { allowMissingLeaf: true }
+        );
+
     await fs.promises.rename(
-        oldPath,
-        newPath
+        safeOldPath,
+        safeNewPath
     );
 
     return {
         success: true,
-        oldPath,
-        newPath
+        oldPath: safeOldPath,
+        newPath: safeNewPath
     };
 
 }
@@ -432,9 +462,14 @@ async function eliminar(
         );
     }
 
+    const safePath =
+        await resolveSafePath(
+            targetPath
+        );
+
     const stats =
         await fs.promises.stat(
-            targetPath
+            safePath
         );
 
     if (
@@ -442,7 +477,7 @@ async function eliminar(
     ) {
 
         await fs.promises.rm(
-            targetPath,
+            safePath,
             {
                 recursive: true,
                 force: true
@@ -452,14 +487,14 @@ async function eliminar(
     } else {
 
         await fs.promises.unlink(
-            targetPath
+            safePath
         );
 
     }
 
     return {
         success: true,
-        path: targetPath
+        path: safePath
     };
 
 }
@@ -487,15 +522,26 @@ async function mover(
         );
     }
 
+    const safeSourcePath =
+        await resolveSafePath(
+            sourcePath
+        );
+
+    const safeDestinationPath =
+        await resolveSafePath(
+            destinationPath,
+            { allowMissingLeaf: true }
+        );
+
     await fs.promises.rename(
-        sourcePath,
-        destinationPath
+        safeSourcePath,
+        safeDestinationPath
     );
 
     return {
         success: true,
-        sourcePath,
-        destinationPath
+        sourcePath: safeSourcePath,
+        destinationPath: safeDestinationPath
     };
 
 }

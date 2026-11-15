@@ -18,9 +18,14 @@ async function createKey(req, res) {
 
     } catch (error) {
 
-        res.status(500).json({
+        res.status(error.statusCode || 500).json({
             success: false,
-            message: error.message
+            code: error.statusCode
+                ? "REQUEST_ERROR"
+                : "INTERNAL_ERROR",
+            message: error.statusCode
+                ? error.message
+                : "Error interno del servidor"
         });
 
     }
@@ -43,7 +48,8 @@ async function getKeys(req, res) {
 
         res.status(500).json({
             success: false,
-            message: error.message
+            code: "INTERNAL_ERROR",
+            message: "Error interno del servidor"
         });
 
     }

@@ -1,0 +1,9 @@
+◇ injected env (15) from .env // tip: ⌘ enable debugging { debug: true }
+◇ injected env (0) from .env // tip: ⌘ enable debugging { debug: true }
+Network OFF
+[PASS] F9-03a Corte de red genera AGENT_OFFLINE -> alert_id=523 wait=60s
+Network ON
+[PASS] F9-03b Agente se recupera tras reconexion -> last_seen=Sat Nov 14 2026 12:35:12 GMT-0600 (Central Standard Time)
+[PASS] F9-03c Alerta AGENT_OFFLINE se resuelve -> resolved_count=1 alert_resolved=true at=Sat Nov 14 2026 12:35:16 GMT-0600 (Central Standard Time)
+
+RESUMEN F9-03 total=3 fail=0

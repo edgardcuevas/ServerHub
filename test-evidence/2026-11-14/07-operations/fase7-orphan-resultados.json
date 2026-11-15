@@ -1,0 +1,10 @@
+[
+  {"id":"F7-17a","desc":"Crear servidor desechable","ok":true,"detail":"http=201 id=31"},
+  {"id":"F7-17b","desc":"Crear clave de registro desechable","ok":true,"detail":"http=201 key=SHUB-B4D8CDFC7499C88F03909B598E424E17"},
+  {"id":"F7-17c","desc":"Copiar agente desechable","ok":true,"detail":"status=COMPLETED"},
+  {"id":"F7-17d","desc":"Arrancar agente desechable","ok":true,"detail":"status=COMPLETED pid=3647"},
+  {"id":"F7-17e","desc":"Agente desechable se registra","ok":true,"detail":"agent=22"},
+  {"id":"F7-17f","desc":"Borrar servidor desechable","ok":true,"detail":"http=200"},
+  {"id":"F7-17g","desc":"Agente queda huerfano y se da de baja","ok":true,"detail":"proc=NO_PROC creds_size=47 (tokens vaciados); log: Agente dado de baja"},
+  {"id":"F7-17h","desc":"Limpieza y servidor eliminado","ok":true,"detail":"servers_remaining=0"}
+]

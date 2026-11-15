@@ -1,0 +1,26 @@
+[
+  {
+    "id": "F6-09c",
+    "desc": "Canal activo encola eventos",
+    "ok": true,
+    "detail": "created=3 encoladas=3 outbox_canal=3"
+  },
+  {
+    "id": "F6-09d",
+    "desc": "Borrar canal elimina su outbox (cascada) y corta el encolado",
+    "ok": true,
+    "detail": "outbox_tras_borrar=0 encoladas_sin_canal=0"
+  },
+  {
+    "id": "F6-09e",
+    "desc": "Sin canales tampoco se encolan las resoluciones",
+    "ok": true,
+    "detail": "resolved=3 encoladas=0"
+  },
+  {
+    "id": "F6-09f",
+    "desc": "Estado final limpio",
+    "ok": true,
+    "detail": "canales=0 outbox=0"
+  }
+]

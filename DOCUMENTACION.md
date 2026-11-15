@@ -214,6 +214,7 @@ El codigo carga estas variables con `dotenv`.
 | Variable | Uso | Valor por defecto |
 |---|---|---|
 | `SERVERHUB_CREDENTIALS_PATH` | Ruta explicita del JSON de credenciales | Sin valor |
+| `SERVERHUB_FILE_ROOTS` | Raices permitidas para las operaciones de archivos, separadas por el separador de rutas del sistema (`:` en Linux, `;` en Windows) | Todo el sistema: `/` en Linux y todas las unidades existentes en Windows |
 
 Sin esa variable, el agente resuelve la ruta en este orden:
 
@@ -221,7 +222,11 @@ Sin esa variable, el agente resuelve la ruta en este orden:
 2. Linux: `~/.serverhub/credentials.json` en caso contrario.
 3. Windows: `%ProgramData%\ServerHub\credentials.json`.
 
-El fichero se escribe con modo `0600` y, si ya existia con permisos mas abiertos, se corrige con `chmod`. La unidad systemd fija `SERVERHUB_CREDENTIALS_PATH=/var/lib/serverhub/credentials.json`. El servicio corre como `root` por defecto, porque el agente administra servicios y archivos de todo el sistema; `--user` permite cambiarlo, con la advertencia de que esas operaciones pueden fallar.
+El fichero se escribe con modo `0600` y, si ya existia con permisos mas abiertos, se corrige con `chmod`. La unidad systemd fija `SERVERHUB_CREDENTIALS_PATH=/var/lib/serverhub/credentials.json`. El servicio corre como `root` por defecto porque ServerHub esta disenado para administrar infraestructura existente y futura: servicios, despliegues, Docker, bases de datos, archivos y sistema operativo. Esa administracion exige capacidades completas; el foco de seguridad es reducir la superficie de ataque y corregir vulnerabilidades, no recortar funciones. `--user` permite cambiar el usuario, pero entonces fallan las operaciones que dependen de root (arrancar o parar servicios, matar procesos ajenos, reiniciar, actualizar el agente y escribir fuera de las rutas cedidas); debe tratarse como un modo restringido de monitorizacion.
+
+La unidad aplica un endurecimiento compatible con esa administracion total: `NoNewPrivileges`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `RestrictAddressFamilies` y `UMask=0022`. No se aplican `ProtectSystem`, `ProtectHome` ni `PrivateTmp`, porque impedirian administrar archivos, servicios y procesos del servidor. Un usuario dedicado o un helper root separado por socket queda como refactorizacion futura, fuera del alcance actual.
+
+Las operaciones de archivos (`FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `DOWNLOAD_STREAM` y `UPLOAD_STREAM`) rechazan cualquier ruta con `..` o NUL, resuelven los enlaces simbolicos y comprueban que la ruta final quede dentro de `SERVERHUB_FILE_ROOTS`. Sin esa variable se mantiene la administracion total del servidor, que es el comportamiento historico; para limitarla, por ejemplo a `/home:/srv`, basta con definirla en la unidad systemd o en el entorno del proceso.
 
 ## 8. Datos y reglas de negocio
 
@@ -460,10 +465,13 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 | GET | `/api/server/:id/agent` | JWT |
 | GET | `/api/server/:id/agent/update` | JWT + sesion administrativa |
 | POST | `/api/server/:id/agent/update` | JWT + sesion administrativa |
+| POST | `/api/server/:id/agent/decommission` | JWT + sesion administrativa |
 | POST | `/api/server/:id/verify-password` | JWT |
 | GET | `/api/dashboard` | JWT |
 
 `GET /api/server` acepta `page` y `limit` (maximo 100) y devuelve tambien `total`.
+
+`POST /api/server/:id/agent/decommission` encola un comando `DECOMMISSION` para el agente del servidor. El agente lo reporta como `COMPLETED`, borra sus credenciales y termina; no elimina el servidor. Si el agente no existe responde `404`, y sin sesion administrativa responde `401`.
 
 ### Claves, agentes y alertas
 

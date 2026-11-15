@@ -162,6 +162,52 @@ test(
 );
 
 test(
+    "la unidad aplica endurecimiento sin recortar funciones",
+    () => {
+
+        const unidad = leer(RUTA_UNIDAD);
+
+        for (const directiva of [
+            "NoNewPrivileges=yes",
+            "ProtectKernelTunables=yes",
+            "ProtectKernelModules=yes",
+            "ProtectControlGroups=yes",
+            "ProtectClock=yes",
+            "ProtectHostname=yes",
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+            "UMask=0022"
+        ]) {
+
+            assert.ok(
+                unidad.includes(directiva),
+                `falta ${directiva}`
+            );
+
+        }
+
+        for (const prohibida of [
+            "ProtectSystem=strict",
+            "ProtectHome=yes",
+            "PrivateTmp=yes"
+        ]) {
+
+            assert.equal(
+                unidad.includes(prohibida),
+                false,
+                `${prohibida} rompe la administración del sistema`
+            );
+
+        }
+
+        assert.match(
+            unidad,
+            /User=@SERVICE_USER@/
+        );
+
+    }
+);
+
+test(
     "el instalador comprueba Node 18 y protege las credenciales",
     () => {
 
