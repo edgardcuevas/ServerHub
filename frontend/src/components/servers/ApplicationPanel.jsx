@@ -59,7 +59,30 @@ function ApplicationPanel({
   }
 
   useEffect(() => {
-    load();
+    let active = true;
+
+    getApplications(
+      adminToken,
+      serverId
+    )
+      .then((response) => {
+        if (!active) return;
+        setApplications(
+          response.applications || []
+        );
+        setError("");
+      })
+      .catch((failure) => {
+        if (!active) return;
+        setError(
+          failure.message ||
+            "No se pudieron cargar las aplicaciones"
+        );
+      });
+
+    return () => {
+      active = false;
+    };
   }, [serverId, adminToken]);
 
   async function choose(application) {
