@@ -65,6 +65,12 @@ const {
 } = require(
     "./preparation.service"
 );
+const {
+    deployApplication,
+    runContainerCommand
+} = require(
+    "./application.service"
+);
 
 async function executeCommand(
     command,
@@ -235,6 +241,26 @@ async function executeCommand(
             reportEvent:
                 contexto.reportEvent
         }
+    );
+
+        case "APP_DEPLOY":
+
+    return await deployApplication(
+        command.payload || {},
+        contexto.reportEvent
+    );
+
+        case "APP_LOGS":
+        case "APP_START":
+        case "APP_STOP":
+        case "APP_RESTART":
+        case "APP_ROLLBACK":
+        case "APP_REMOVE":
+
+    return await runContainerCommand(
+        command.payload || {},
+        command.command_type,
+        contexto.reportEvent
     );
 
         case "DECOMMISSION":

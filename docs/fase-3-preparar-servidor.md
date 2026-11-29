@@ -133,6 +133,10 @@ límite de heap `--max-old-space-size=192` y URLs de respaldo con reintento.
 
 ### Fase 4 — Motor de despliegue Docker
 
+Estado inicial implementado: base de datos, API, canal de comandos, agente
+Docker para imágenes públicas y panel administrativo. Las fuentes GIT, ZIP y
+COMPOSE quedan como incremento posterior.
+
 El corazón del PaaS. Entidad nueva: **aplicación**, no contenedor suelto.
 
 - Tres caminos de creación: imagen pública (`pull` + `run`), repositorio

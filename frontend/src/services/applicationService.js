@@ -1,0 +1,90 @@
+import {
+  apiFetch,
+  adminHeaders
+} from "./apiClient.js";
+
+export function getApplications(
+  adminToken,
+  serverId
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps`,
+    {
+      headers:
+        adminHeaders(adminToken)
+    }
+  );
+}
+
+export function createApplication(
+  adminToken,
+  serverId,
+  data
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps`,
+    {
+      method: "POST",
+      headers:
+        adminHeaders(
+          adminToken,
+          true
+        ),
+      body:
+        JSON.stringify(data)
+    }
+  );
+}
+
+export function deployApplication(
+  adminToken,
+  serverId,
+  applicationId
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps/${applicationId}/deploy`,
+    {
+      method: "POST",
+      headers:
+        adminHeaders(
+          adminToken,
+          true
+        ),
+      body: "{}"
+    }
+  );
+}
+
+export function applicationAction(
+  adminToken,
+  serverId,
+  applicationId,
+  action
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps/${applicationId}/actions/${action}`,
+    {
+      method: "POST",
+      headers:
+        adminHeaders(
+          adminToken,
+          true
+        ),
+      body: "{}"
+    }
+  );
+}
+
+export function getApplicationDeployments(
+  adminToken,
+  serverId,
+  applicationId
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps/${applicationId}/deployments`,
+    {
+      headers:
+        adminHeaders(adminToken)
+    }
+  );
+}

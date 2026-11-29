@@ -30,6 +30,10 @@ const serverPreparationService =
     require(
         "../services/server-preparation.service"
     );
+const applicationService =
+    require(
+        "../services/application.service"
+    );
 
 async function getPendingCommand(
     req,
@@ -102,6 +106,23 @@ async function completeCommand(
                     command
                 );
 
+        }
+
+        if (
+            command &&
+            [
+                "APP_DEPLOY",
+                "APP_START",
+                "APP_STOP",
+                "APP_RESTART",
+                "APP_ROLLBACK",
+                "APP_REMOVE"
+            ].includes(command.command_type)
+        ) {
+            await applicationService
+                .handleCommandCompletion(
+                    command
+                );
         }
 
         if (

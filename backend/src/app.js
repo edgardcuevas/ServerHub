@@ -70,6 +70,10 @@ const maintenanceRoutes =
     require(
         "./routes/maintenance.routes"
     );
+const applicationRoutes =
+    require(
+        "./routes/application.routes"
+    );
 
 const app = express();
 
@@ -152,6 +156,10 @@ app.use(
     notificationChannelRoutes
 );
 app.use("/api/server", maintenanceRoutes);
+app.use(
+    "/api/server/:id/apps",
+    applicationRoutes
+);
 
 /**
  * Contrato de error uniforme: siempre JSON, nunca HTML ni

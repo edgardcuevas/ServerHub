@@ -163,8 +163,17 @@ async function assertSafeWebhookUrl(rawUrl) {
     }
 
     const host = url.hostname;
+    const addressHost =
+        host.startsWith("[") &&
+        host.endsWith("]")
+            ? host.slice(1, -1)
+            : host;
 
-    if (host === "" || host === "localhost" || host.endsWith(".localhost")) {
+    if (
+        addressHost === "" ||
+        addressHost === "localhost" ||
+        addressHost.endsWith(".localhost")
+    ) {
 
         const failure = new Error(PRIVATE_MESSAGE);
         failure.statusCode = 400;
@@ -176,9 +185,12 @@ async function assertSafeWebhookUrl(rawUrl) {
 
     try {
 
-        addresses = net.isIP(host)
-            ? [{ address: host }]
-            : await dns.lookup(host, { all: true });
+        addresses = net.isIP(addressHost)
+            ? [{ address: addressHost }]
+            : await dns.lookup(
+                addressHost,
+                { all: true }
+            );
 
     } catch (error) {
 
