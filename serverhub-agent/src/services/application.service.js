@@ -9,6 +9,208 @@ const {
 } = require(
     "../utils/exec.util"
 );
+const {
+    isValidGitRepositoryUrl,
+    isValidPrivateGitRepositoryUrl,
+    isValidGitBranch,
+    isValidApplicationHealthcheck
+} = require(
+    "../utils/application-source.util"
+);
+
+const APP_DEPLOY_KEY_DIR =
+    path.join(
+        os.homedir(),
+        ".serverhub",
+        "app-keys"
+    );
+
+function getDeployKeyPaths(
+    applicationId,
+    keyDirectory = APP_DEPLOY_KEY_DIR
+) {
+    if (
+        typeof applicationId !== "number" ||
+        !Number.isSafeInteger(applicationId) ||
+        applicationId < 1
+    ) {
+        throw new Error(
+            "Identificador de aplicación no válido"
+        );
+    }
+
+    const stem =
+        path.join(
+            keyDirectory,
+            `app-${applicationId}`
+        );
+
+    return {
+        directory:
+            keyDirectory,
+        privateKey:
+            stem,
+        publicKey:
+            `${stem}.pub`,
+        knownHosts:
+            path.join(
+                keyDirectory,
+                "known_hosts"
+            )
+    };
+}
+
+function quoteShellPath(value) {
+    return `'${String(value).replace(
+        /'/g,
+        "'\\''"
+    )}'`;
+}
+
+async function generateDeployKey(
+    payload,
+    dependencies = {}
+) {
+    const execute =
+        dependencies.execute ||
+        ejecutarConProgreso;
+    const paths =
+        getDeployKeyPaths(
+            payload.applicationId,
+            dependencies.keyDirectory
+        );
+
+    fs.mkdirSync(
+        paths.directory,
+        {
+            recursive: true,
+            mode: 0o700
+        }
+    );
+    fs.chmodSync(
+        paths.directory,
+        0o700
+    );
+
+    const hasPrivate =
+        fs.existsSync(paths.privateKey);
+    const hasPublic =
+        fs.existsSync(paths.publicKey);
+
+    if (
+        hasPublic &&
+        !hasPrivate
+    ) {
+        throw new Error(
+            "Existe la clave pública pero falta la privada; no se sobrescribió ninguna clave"
+        );
+    }
+
+    if (!hasPrivate) {
+        try {
+            await execute({
+                comando: "ssh-keygen",
+                args: [
+                    "-q",
+                    "-t",
+                    "ed25519",
+                    "-N",
+                    "",
+                    "-C",
+                    `ServerHub application ${payload.applicationId}`,
+                    "-f",
+                    paths.privateKey
+                ],
+                timeoutMs:
+                    30 * 1000
+            });
+        } catch (error) {
+            if (error.code === "ENOENT") {
+                throw new Error(
+                    "OpenSSH no está instalado en el servidor (falta ssh-keygen)"
+                );
+            }
+            throw error;
+        }
+    } else if (!hasPublic) {
+        let result;
+        try {
+            result =
+                await execute({
+                    comando: "ssh-keygen",
+                    args: [
+                        "-y",
+                        "-f",
+                        paths.privateKey
+                    ],
+                    timeoutMs:
+                        30 * 1000
+                });
+        } catch (error) {
+            if (error.code === "ENOENT") {
+                throw new Error(
+                    "OpenSSH no está instalado en el servidor (falta ssh-keygen)"
+                );
+            }
+            throw error;
+        }
+        fs.writeFileSync(
+            paths.publicKey,
+            `${result.stdout.trim()}\n`,
+            {
+                mode: 0o644,
+                flag: "wx"
+            }
+        );
+    }
+
+    fs.chmodSync(
+        paths.privateKey,
+        0o600
+    );
+    fs.chmodSync(
+        paths.publicKey,
+        0o644
+    );
+
+    const publicKey =
+        fs.readFileSync(
+            paths.publicKey,
+            "utf8"
+        ).trim();
+
+    if (
+        !/^ssh-ed25519 [A-Za-z0-9+/]+={0,3}(?: .*)?$/.test(
+            publicKey
+        )
+    ) {
+        throw new Error(
+            "ssh-keygen no produjo una clave pública Ed25519 válida"
+        );
+    }
+
+    return {
+        publicKey
+    };
+}
+
+function removeDeployKey(
+    applicationId
+) {
+    const paths =
+        getDeployKeyPaths(
+            applicationId
+        );
+
+    fs.rmSync(
+        paths.privateKey,
+        { force: true }
+    );
+    fs.rmSync(
+        paths.publicKey,
+        { force: true }
+    );
+}
 
 async function docker(args, reportEvent) {
     return ejecutarConProgreso({
@@ -23,6 +225,19 @@ async function docker(args, reportEvent) {
                     line
                 )
     });
+}
+
+function normalizeHealthcheck(value) {
+    if (!isValidApplicationHealthcheck(value)) {
+        throw new Error(
+            "El healthcheck debe ser texto de hasta 500 caracteres sin saltos de línea ni caracteres nulos"
+        );
+    }
+
+    return typeof value === "string" &&
+        value.trim()
+        ? value.trim()
+        : null;
 }
 
 function dockerExists(name) {
@@ -40,71 +255,134 @@ function dockerExists(name) {
 
 async function waitForContainer(
     name,
-    reportEvent
+    reportEvent,
+    dependencies = {}
 ) {
-    for (
-        let attempt = 0;
-        attempt < 30;
-        attempt += 1
-    ) {
-        const result =
-            await docker(
+    const inspectContainer =
+        dependencies.inspectContainer ||
+        (async (containerName) =>
+            docker(
                 [
                     "inspect",
                     "-f",
-                    "{{.State.Running}}",
-                    name
+                    "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+                    containerName
                 ],
                 reportEvent
-            ).catch(
+            ));
+    const delay =
+        dependencies.delay ||
+        (milliseconds =>
+            new Promise(
+                resolve =>
+                    setTimeout(
+                        resolve,
+                        milliseconds
+                    )
+            ));
+
+    for (
+        let attempt = 0;
+        attempt < 90;
+        attempt += 1
+    ) {
+        const result =
+            await inspectContainer(name).catch(
                 () => null
             );
+        const [
+            containerStatus,
+            healthStatus
+        ] =
+            result?.stdout
+                ?.trim()
+                .split("|") || [];
 
         if (
-            result?.stdout
-                ?.trim() === "true"
+            containerStatus === "running" &&
+            (
+                healthStatus === "none" ||
+                healthStatus === "healthy"
+            )
         ) {
             return;
         }
 
-        await new Promise(
-            resolve =>
-                setTimeout(
-                    resolve,
-                    1000
-                )
-        );
+        if (
+            healthStatus === "unhealthy"
+        ) {
+            throw new Error(
+                "El contenedor quedó en estado unhealthy"
+            );
+        }
+
+        if (
+            ["exited", "dead"].includes(
+                containerStatus
+            )
+        ) {
+            throw new Error(
+                `El contenedor terminó antes de estar listo (${containerStatus})`
+            );
+        }
+
+        await delay(1000);
     }
 
     throw new Error(
-        "El contenedor no alcanzó el estado activo"
+        "El contenedor no alcanzó el estado saludable en 90 segundos"
     );
 }
 
 async function deployImage(
     payload,
-    reportEvent
+    reportEvent,
+    image = payload.source,
+    pull = true,
+    dependencies = {}
 ) {
     const name =
         payload.containerName;
     const temporary =
         `${name}-next`;
+    const healthcheck =
+        normalizeHealthcheck(
+            payload.healthcheck
+        );
+    const runDocker =
+        dependencies.docker ||
+        (args =>
+            docker(
+                args,
+                reportEvent
+            ));
+    const hasContainer =
+        dependencies.dockerExists ||
+        dockerExists;
+    const wait =
+        dependencies.waitForContainer ||
+        ((containerName) =>
+            waitForContainer(
+                containerName,
+                reportEvent,
+                dependencies.waitOptions
+            ));
 
-    reportEvent?.(
-        "stdout",
-        `Descargando ${payload.source}`
-    );
-    await docker(
-        ["pull", payload.source],
-        reportEvent
-    );
+    if (pull) {
+        reportEvent?.(
+            "stdout",
+            `Descargando ${image}`
+        );
+        await runDocker(
+            ["pull", image]
+        );
+    }
 
     if (
-        await dockerExists(temporary)
+        await hasContainer(temporary)
     ) {
-        await docker(
-            ["rm", "-f", temporary],
-            reportEvent
+        await runDocker(
+            ["rm", "-f", temporary]
         );
     }
 
@@ -116,7 +394,9 @@ async function deployImage(
             temporary,
             "--restart",
             payload.restartPolicy ||
-                "unless-stopped"
+                "unless-stopped",
+            "--network",
+            "serverhub-edge"
         ];
 
     if (
@@ -134,6 +414,17 @@ async function deployImage(
         args.push(
             "--memory",
             payload.memoryLimit
+        );
+    }
+
+    if (healthcheck) {
+        args.push(
+            "--health-cmd",
+            healthcheck,
+            "--health-interval=5s",
+            "--health-timeout=3s",
+            "--health-retries=3",
+            "--health-start-period=10s"
         );
     }
 
@@ -182,48 +473,55 @@ async function deployImage(
         );
     }
 
-    args.push(
-        payload.source
-    );
+    args.push(image);
 
-    await docker(
-        args,
-        reportEvent
-    );
-    await waitForContainer(
-        temporary,
-        reportEvent
-    );
+    try {
+        await runDocker(args);
+        await wait(temporary);
+    } catch (error) {
+        try {
+            if (
+                await hasContainer(temporary)
+            ) {
+                await runDocker(
+                    ["rm", "-f", temporary]
+                );
+            }
+        } catch (cleanupError) {
+            error.message =
+                `${error.message}; no se pudo eliminar el contenedor temporal: ${cleanupError.message}`;
+        }
+        throw error;
+    }
 
     const hadCurrent =
-        await dockerExists(name);
+        await hasContainer(name);
     const previous =
         `${name}-previous`;
 
     if (
-        await dockerExists(previous)
+        await hasContainer(previous)
     ) {
-        await docker(
-            ["rm", "-f", previous],
-            reportEvent
+        await runDocker(
+            ["rm", "-f", previous]
         );
     }
 
     if (hadCurrent) {
-        await docker(
-            ["rename", name, previous],
-            reportEvent
+        await runDocker(
+            ["rename", name, previous]
         );
     }
 
-    await docker(
-        ["rename", temporary, name],
-        reportEvent
+    await runDocker(
+        ["rename", temporary, name]
     );
 
     return {
         log:
-            `Imagen desplegada: ${payload.source}`,
+            `Imagen desplegada: ${image}`,
+        image,
+        containerName: name,
         previousContainerName:
             hadCurrent
                 ? previous
@@ -231,16 +529,221 @@ async function deployImage(
     };
 }
 
+async function buildFromGit(
+    payload,
+    reportEvent,
+    dependencies = {}
+) {
+    const isPrivate =
+        payload.sourceType ===
+        "GIT_PRIVATE";
+
+    if (
+        isPrivate
+            ? !isValidPrivateGitRepositoryUrl(
+                payload.source
+            )
+            : !isValidGitRepositoryUrl(
+                payload.source
+            )
+    ) {
+        throw new Error(
+            isPrivate
+                ? "El repositorio privado debe usar git@github.com:propietario/repositorio.git"
+                : "El repositorio debe ser una URL HTTPS pública de GitHub sin credenciales"
+        );
+    }
+
+    if (
+        !isValidGitBranch(payload.branch)
+    ) {
+        throw new Error(
+            "La rama Git no es válida"
+        );
+    }
+
+    const workdir =
+        fs.mkdtempSync(
+            path.join(
+                os.tmpdir(),
+                "serverhub-build-"
+            )
+        );
+    const repository =
+        path.join(
+            workdir,
+            "source"
+        );
+    const image =
+        `serverhub-app-${payload.applicationId}:build-${Date.now()}`;
+
+    try {
+        const cloneArgs = [
+            "-c",
+            "credential.helper=",
+            "-c",
+            "protocol.file.allow=never",
+            "clone",
+            "--depth",
+            "1",
+            "--no-tags"
+        ];
+
+        if (payload.branch) {
+            cloneArgs.push(
+                "--branch",
+                payload.branch
+            );
+        }
+
+        cloneArgs.push(
+            "--",
+            payload.source,
+            repository
+        );
+
+        const execute =
+            dependencies.execute ||
+            ejecutarConProgreso;
+        const paths =
+            isPrivate
+                ? getDeployKeyPaths(
+                    payload.applicationId,
+                    dependencies.keyDirectory
+                )
+                : null;
+
+        if (
+            isPrivate &&
+            !fs.existsSync(
+                paths.privateKey
+            )
+        ) {
+            throw new Error(
+                "Primero genera la deploy key de esta aplicación y añádela al repositorio de GitHub"
+            );
+        }
+
+        const gitEnv = isPrivate
+            ? {
+                GIT_ALLOW_PROTOCOL: "ssh",
+                GIT_CONFIG_NOSYSTEM: "1",
+                GIT_CONFIG_GLOBAL: os.devNull,
+                GIT_TERMINAL_PROMPT: "0",
+                GIT_SSH_COMMAND:
+                    `ssh -F ${quoteShellPath(os.devNull)} -i ${quoteShellPath(paths.privateKey)} -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${quoteShellPath(paths.knownHosts)} -o GlobalKnownHostsFile=${quoteShellPath(os.devNull)}`
+            }
+            : {
+                GIT_ALLOW_PROTOCOL: "https",
+                GIT_CONFIG_NOSYSTEM: "1",
+                GIT_TERMINAL_PROMPT: "0"
+            };
+
+        await execute({
+            comando: "git",
+            args: cloneArgs,
+            env: gitEnv,
+            timeoutMs:
+                10 * 60 * 1000,
+            onLine:
+                (stream, line) =>
+                    reportEvent?.(
+                        stream,
+                        line
+                    )
+        });
+
+        const dockerfile =
+            path.join(
+                repository,
+                "Dockerfile"
+            );
+
+        if (
+            !fs.existsSync(dockerfile) ||
+            !fs.statSync(dockerfile).isFile()
+        ) {
+            throw new Error(
+                "El repositorio no contiene un Dockerfile en su raíz"
+            );
+        }
+
+        const buildImage =
+            dependencies.buildImage ||
+            (async () => {
+                reportEvent?.(
+                    "stdout",
+                    `Construyendo imagen ${image}`
+                );
+                await docker(
+                    [
+                        "build",
+                        "--tag",
+                        image,
+                        "--file",
+                        dockerfile,
+                        repository
+                    ],
+                    reportEvent
+                );
+            });
+
+        await buildImage(
+            image,
+            dockerfile,
+            repository
+        );
+
+        const startImage =
+            dependencies.startImage ||
+            (() =>
+                deployImage(
+                    payload,
+                    reportEvent,
+                    image,
+                    false
+                ));
+
+        return startImage(image);
+    } finally {
+        fs.rmSync(
+            workdir,
+            {
+                recursive: true,
+                force: true
+            }
+        );
+    }
+}
+
 async function deployApplication(
     payload,
     reportEvent
 ) {
+    normalizeHealthcheck(
+        payload.healthcheck
+    );
+
+    if (payload.sourceType === "GIT") {
+        return buildFromGit(
+            payload,
+            reportEvent
+        );
+    }
+
     if (
-        payload.sourceType !==
-            "IMAGE"
+        payload.sourceType ===
+            "GIT_PRIVATE"
     ) {
+        return buildFromGit(
+            payload,
+            reportEvent
+        );
+    }
+
+    if (payload.sourceType !== "IMAGE") {
         throw new Error(
-            "GIT, ZIP y COMPOSE se habilitarán en el siguiente incremento de la fase 4"
+            "Esta fuente no está habilitada todavía"
         );
     }
 
@@ -317,6 +820,9 @@ async function runContainerCommand(
                 reportEvent
             );
         }
+        removeDeployKey(
+            payload.applicationId
+        );
         return {
             log:
                 `Contenedor ${name} eliminado`
@@ -376,5 +882,10 @@ async function runContainerCommand(
 
 module.exports = {
     deployApplication,
-    runContainerCommand
+    deployImage,
+    runContainerCommand,
+    buildFromGit,
+    generateDeployKey,
+    getDeployKeyPaths,
+    waitForContainer
 };

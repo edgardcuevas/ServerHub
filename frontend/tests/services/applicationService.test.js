@@ -11,6 +11,8 @@ import {
   applicationAction,
   createApplication,
   deployApplication,
+  getApplicationCommandState,
+  getApplicationEvents,
   getApplications
 } from "../../src/services/applicationService.js";
 
@@ -143,5 +145,37 @@ test("deployApplication y applicationAction usan rutas parametrizadas", async ()
   assert.equal(
     calls[1].url,
     `${BASE_URL}/api/server/12/apps/7/actions/restart`
+  );
+});
+
+test("eventos de comando y estado usan el cursor y la sesión administrativa", async () => {
+  const calls = [];
+  capture(calls);
+
+  await getApplicationEvents(
+    "admin-token",
+    "12",
+    "99",
+    14
+  );
+  await getApplicationCommandState(
+    "admin-token",
+    "12",
+    "99"
+  );
+
+  assert.equal(
+    calls[0].url,
+    `${BASE_URL}/api/server/12/commands/99/events?after=14`
+  );
+  assert.equal(
+    calls[1].url,
+    `${BASE_URL}/api/server/12/commands/99`
+  );
+  assert.equal(
+    calls[0].options.headers.get(
+      "x-admin-session"
+    ),
+    "admin-token"
   );
 });

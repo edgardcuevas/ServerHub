@@ -1412,13 +1412,26 @@
   font-size: 13px;
 }
 
-.app-create input {
+.app-create input,
+.app-create select,
+.app-create textarea {
   width: 100%;
   background: var(--panel-raised);
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--text);
   padding: 9px 10px;
+}
+
+.app-create textarea {
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.app-create small {
+  color: var(--text-dim);
+  line-height: 1.4;
 }
 
 .app-list {
@@ -1481,6 +1494,42 @@
 .app-history__item p {
   grid-column: 1 / -1;
   color: #ffb4af;
+}
+
+.app-live-log pre {
+  max-height: 360px;
+  overflow: auto;
+  margin: 12px 0 0;
+  padding: 12px;
+  background: var(--void);
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.app-live-log__stderr {
+  color: #ffb4af;
+}
+
+.app-deploy-key {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px;
+}
+
+.app-deploy-key pre {
+  overflow: auto;
+  padding: 12px;
+  background: var(--void);
+  color: var(--signal);
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .app-error {

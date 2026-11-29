@@ -52,7 +52,10 @@ const {
  */
 const COMANDOS_CON_PROGRESO =
     new Set([
-        "PREPARE_SERVER"
+        "PREPARE_SERVER",
+        "APP_DEPLOY",
+        "APP_LOGS",
+        "APP_GENERATE_DEPLOY_KEY"
     ]);
 
 /**

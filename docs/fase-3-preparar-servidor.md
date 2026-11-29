@@ -133,9 +133,15 @@ límite de heap `--max-old-space-size=192` y URLs de respaldo con reintento.
 
 ### Fase 4 — Motor de despliegue Docker
 
-Estado inicial implementado: base de datos, API, canal de comandos, agente
-Docker para imágenes públicas y panel administrativo. Las fuentes GIT, ZIP y
-COMPOSE quedan como incremento posterior.
+Implementado hasta ahora: base de datos, API, canal de comandos, panel
+administrativo, despliegue de imágenes públicas y build desde repositorios
+públicos de GitHub por HTTPS con `Dockerfile` en la raíz; también se admite
+GitHub privado por SSH mediante deploy keys Ed25519 de solo lectura generadas
+en el agente. La clave privada permanece en el servidor y se elimina al borrar
+la aplicación; el panel solo recibe y muestra la clave pública para registrarla
+en GitHub. Los builds transmiten eventos de progreso y pueden esperar a que el
+healthcheck del nuevo contenedor esté saludable antes de sustituir el activo.
+ZIP, Compose, plantillas sin `Dockerfile` y dominio/TLS quedan pendientes.
 
 El corazón del PaaS. Entidad nueva: **aplicación**, no contenedor suelto.
 

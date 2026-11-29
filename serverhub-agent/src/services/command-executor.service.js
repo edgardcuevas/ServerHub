@@ -67,7 +67,8 @@ const {
 );
 const {
     deployApplication,
-    runContainerCommand
+    runContainerCommand,
+    generateDeployKey
 } = require(
     "./application.service"
 );
@@ -248,6 +249,12 @@ async function executeCommand(
     return await deployApplication(
         command.payload || {},
         contexto.reportEvent
+    );
+
+        case "APP_GENERATE_DEPLOY_KEY":
+
+    return await generateDeployKey(
+        command.payload || {}
     );
 
         case "APP_LOGS":

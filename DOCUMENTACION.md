@@ -259,7 +259,7 @@ Las operaciones de archivos (`FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `U
 
 ## 8. Datos y reglas de negocio
 
-El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`, `agents`, `server_metrics`, `alerts`, `notification_channels`, `notification_outbox`, `maintenance_windows`, `admin_sessions`, `refresh_tokens`, `file_transfers`, `agent_commands` y `audit_logs`.
+El codigo consulta o escribe las tablas `users`, `servers`, `registration_keys`, `agents`, `server_metrics`, `alerts`, `notification_channels`, `notification_outbox`, `maintenance_windows`, `admin_sessions`, `refresh_tokens`, `file_transfers`, `agent_commands`, `applications`, `deployments`, `env_vars`, `app_domains`, `app_volumes` y `audit_logs`.
 
 - Un usuario es propietario de sus servidores.
 - Una clave de registro vence en 24 horas y se marca como usada al registrar el agente.
@@ -588,7 +588,20 @@ Los canales aceptan `type` `email`, `webhook` o `telegram`. En la respuesta, el 
 | POST | `/api/agent/commands/complete` | Agente firmado |
 | GET | `/api/agent/commands/download/:id` | JWT y propiedad del servidor |
 
-Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT` y `PREPARE_SERVER`.
+Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT`, `PREPARE_SERVER`, `APP_DEPLOY`, `APP_GENERATE_DEPLOY_KEY`, `APP_LOGS`, `APP_START`, `APP_STOP`, `APP_RESTART`, `APP_ROLLBACK` y `APP_REMOVE`.
+
+La Fase 4 permite crear aplicaciones desde una imagen Docker o desde
+repositorios de GitHub públicos (HTTPS) y privados (SSH), siempre que tengan
+un `Dockerfile` en la raíz. Se puede definir un healthcheck opcional; al
+redesplegar, el agente espera a que el contenedor nuevo esté saludable antes
+de sustituir el activo. Para privados, genera una deploy key desde el panel,
+registra en GitHub la clave pública como solo lectura y después despliega; la
+clave privada permanece en el agente y se borra al eliminar la aplicación.
+El agente construye la imagen y reporta el progreso por eventos.
+Para habilitar la función, aplica manualmente
+`backend/migrations/20261128_phase4_applications.sql` antes de iniciar el
+backend. ZIP, Compose, plantillas automáticas y dominios/TLS aún no están
+disponibles.
 
 ## 11. Interfaz frontend
 

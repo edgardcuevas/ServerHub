@@ -63,6 +63,7 @@ El código consulta o escribe estas tablas:
 - `refresh_tokens`: familias y refresh tokens hasheados, con rotación y revocación.
 - `file_transfers`: transferencias de subida y descarga, estado, progreso y caducidad.
 - `agent_commands`: comandos pendientes y sus resultados.
+- `applications`, `deployments`, `env_vars`, `app_domains` y `app_volumes`: aplicaciones por servidor, historial, configuración cifrada, dominios y volúmenes.
 - `server_preparations`: preparaciones por servidor, modo, estado, paso actual, warnings y reinicio pendiente.
 - `server_preparation_steps`: estado, resumen, warnings y error de cada paso.
 - `audit_logs`: eventos y detalles en JSON.
@@ -71,7 +72,7 @@ Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f`
 
 ## Comandos remotos
 
-El backend encola comandos en `agent_commands`; el agente los consulta, ejecuta y completa. Están implementados `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT` y `PREPARE_SERVER`.
+El backend encola comandos en `agent_commands`; el agente los consulta, ejecuta y completa. Están implementados `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT`, `PREPARE_SERVER`, `APP_DEPLOY`, `APP_GENERATE_DEPLOY_KEY`, `APP_LOGS`, `APP_START`, `APP_STOP`, `APP_RESTART`, `APP_ROLLBACK` y `APP_REMOVE`.
 
 Las operaciones de servicio y archivos se exponen bajo `/api/server/:id`. El agente realiza la operación localmente, con soporte para Windows y Unix según el servicio invocado.
 
@@ -84,6 +85,28 @@ El preflight del agente bloquea la mutación si el sistema no es Linux preparabl
 La preparación avanza paso a paso al completar cada comando; si un paso falla o se bloquea, se puede reintentar solo ese paso. Un job de limpieza marca como `FAILED` los pasos `RUNNING` que superan `PREPARATION_STEP_TIMEOUT_MS` (30 minutos por defecto), lo que permite reintentar tras la muerte del agente.
 
 El primer `FULL` sobre Ubuntu 26.04.1 LTS instaló Docker CE desde el repositorio oficial, levantó Caddy 2 en los puertos 80/443, activó UFW con el puerto SSH real y creó el usuario `deploy` en el grupo `docker`. Una segunda ejecución completó en 15 segundos sin repetir trabajo. La validación real en Fedora queda pendiente por falta de VM.
+
+## Aplicaciones Docker
+
+Las rutas `/api/server/:id/apps` requieren JWT y sesión administrativa. La
+creación guarda la aplicación y cifra variables de entorno; el despliegue
+encola `APP_DEPLOY` y el agente acepta imágenes Docker, repositorios públicos
+de `github.com` por HTTPS o repositorios privados de GitHub por SSH, todos con
+`Dockerfile` en la raíz. Un healthcheck opcional se ejecuta dentro del
+contenedor; el agente espera su estado `healthy` antes de promover un nuevo
+despliegue y elimina el contenedor temporal si falla. Para repos privados,
+`APP_GENERATE_DEPLOY_KEY` crea
+una deploy key Ed25519 por aplicación en el servidor; solo se devuelve la
+clave pública para registrarla en GitHub con acceso de lectura. La privada se
+mantiene en el agente y se elimina al borrar la aplicación. Git se ejecuta
+sin shell y limitado al protocolo requerido; el checkout temporal se elimina
+al terminar. Las líneas de build y de `docker logs` se consultan mediante el
+canal de eventos cada dos segundos.
+
+ZIP, Compose, generación de plantillas y enrutamiento de dominios/TLS todavía
+no están habilitados. La migración
+`20261128_phase4_applications.sql` debe aplicarse manualmente antes de usar
+estas rutas.
 
 ## Tareas y sincronización
 

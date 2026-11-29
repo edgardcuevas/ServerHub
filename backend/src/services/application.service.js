@@ -10,6 +10,16 @@ const {
 const {
     createAuditLog
 } = require("./audit.service");
+const {
+    SOURCE_TYPES,
+    isValidGitRepositoryUrl,
+    isValidPrivateGitRepositoryUrl,
+    isValidGitBranch,
+    isValidApplicationHealthcheck,
+    getFailedApplicationDeploymentStatus
+} = require(
+    "../utils/application-source.util"
+);
 
 const ONLINE_WINDOW_MS =
     2 * 60 * 1000;
@@ -72,7 +82,18 @@ function validateName(name) {
     }
 }
 
-function validateImage(sourceType, source) {
+function validateSource(
+    sourceType,
+    source,
+    branch
+) {
+    if (!SOURCE_TYPES.has(sourceType)) {
+        throw httpError(
+            400,
+            "Por ahora solo se admiten imágenes Docker, repositorios públicos o privados de GitHub"
+        );
+    }
+
     if (
         sourceType === "IMAGE" &&
         (typeof source !== "string" ||
@@ -85,13 +106,34 @@ function validateImage(sourceType, source) {
     }
 
     if (
-        !["IMAGE", "GIT", "ZIP", "COMPOSE"].includes(
-            sourceType
-        )
+        sourceType === "GIT" &&
+        !isValidGitRepositoryUrl(source)
     ) {
         throw httpError(
             400,
-            "Tipo de fuente no válido"
+            "El repositorio debe ser una URL HTTPS pública de GitHub sin credenciales"
+        );
+    }
+
+    if (
+        sourceType === "GIT_PRIVATE" &&
+        !isValidPrivateGitRepositoryUrl(source)
+    ) {
+        throw httpError(
+            400,
+            "El repositorio privado debe usar el formato git@github.com:propietario/repositorio.git"
+        );
+    }
+
+    if (
+        ["GIT", "GIT_PRIVATE"].includes(
+            sourceType
+        ) &&
+        !isValidGitBranch(branch)
+    ) {
+        throw httpError(
+            400,
+            "La rama Git no es válida"
         );
     }
 }
@@ -151,18 +193,38 @@ async function createApplication(
     const name =
         body.name?.trim();
     const sourceType =
-        (body.sourceType || "IMAGE")
-            .toUpperCase();
+        typeof body.sourceType === "string"
+            ? body.sourceType
+                .toUpperCase()
+            : "IMAGE";
     const source =
         typeof body.source === "string"
             ? body.source.trim()
             : "";
 
     validateName(name);
-    validateImage(
+    validateSource(
         sourceType,
-        source
+        source,
+        body.branch
     );
+
+    if (
+        !isValidApplicationHealthcheck(
+            body.healthcheck
+        )
+    ) {
+        throw httpError(
+            400,
+            "El healthcheck debe ser texto de hasta 500 caracteres sin saltos de línea ni caracteres nulos"
+        );
+    }
+
+    const healthcheck =
+        typeof body.healthcheck === "string" &&
+        body.healthcheck.trim()
+            ? body.healthcheck.trim()
+            : null;
 
     const internalPort =
         Number.isInteger(body.internalPort)
@@ -229,7 +291,7 @@ async function createApplication(
                         "unless-stopped",
                     body.cpuLimit || null,
                     body.memoryLimit || null,
-                    body.healthcheck || null,
+                    healthcheck,
                     `serverhub-${name}`,
                     userId
                 ]
@@ -439,6 +501,8 @@ async function deployApplication(
                 previousContainerName:
                     application
                         .previous_container_name,
+                previousStatus:
+                    application.status,
                 env,
                 volumes
             }
@@ -508,6 +572,19 @@ async function sendApplicationCommand(
             serverId,
             applicationId
         );
+
+    if (
+        commandType ===
+            "APP_GENERATE_DEPLOY_KEY" &&
+        application.source_type !==
+            "GIT_PRIVATE"
+    ) {
+        throw httpError(
+            400,
+            "Las deploy keys solo se usan con repositorios privados de GitHub"
+        );
+    }
+
     const command =
         await commandService.createCommand(
             agent.id,
@@ -523,7 +600,12 @@ async function sendApplicationCommand(
             }
         );
 
-    let status = "RUNNING";
+    let status =
+        commandType === "APP_LOGS" ||
+            commandType ===
+                "APP_GENERATE_DEPLOY_KEY"
+            ? application.status
+            : "RUNNING";
 
     if (commandType === "APP_REMOVE") {
         status = "REMOVING";
@@ -619,6 +701,7 @@ async function handleCommandCompletion(command) {
             SET status = $2,
                 error = $3,
                 log = $4,
+                image = COALESCE($5, image),
                 completed_at = CURRENT_TIMESTAMP
             WHERE command_id = $1
             `,
@@ -631,12 +714,18 @@ async function handleCommandCompletion(command) {
                     ? null
                     : (
                         command.result
+                            ?.error ||
+                        command.result
                             ?.message ||
                         "El despliegue falló"
                     ),
                 command.result
                     ?.log ||
-                    null
+                    null,
+                successful
+                    ? command.result?.image ||
+                        null
+                    : null
             ]
         );
 
@@ -644,24 +733,34 @@ async function handleCommandCompletion(command) {
             `
             UPDATE applications
             SET status = $2,
-                    previous_container_name = $3,
-                    updated_at = CURRENT_TIMESTAMP
+                image = COALESCE($4, image),
+                previous_container_name = $3,
+                updated_at = CURRENT_TIMESTAMP
             WHERE id = $1
             `,
             [
-                    applicationId,
-                    successful
-                        ? "RUNNING"
-                        : "FAILED",
-                    successful
-                        ? (
-                            command.result
-                                ?.previousContainerName ||
-                            null
-                        )
-                        : null
+                applicationId,
+                successful
+                    ? "RUNNING"
+                    : getFailedApplicationDeploymentStatus(
+                        command.payload
+                            ?.previousStatus
+                    ),
+                successful
+                    ? (
+                        command.result
+                            ?.previousContainerName ||
+                        null
+                    )
+                    : null,
+                successful
+                    ? command.result?.image ||
+                        null
+                    : null
             ]
         );
+
+        return;
     }
 
     if (

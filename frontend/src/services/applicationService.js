@@ -88,3 +88,32 @@ export function getApplicationDeployments(
     }
   );
 }
+
+export function getApplicationEvents(
+  adminToken,
+  serverId,
+  commandId,
+  after = 0
+) {
+  return apiFetch(
+    `/api/server/${serverId}/commands/${commandId}/events?after=${after}`,
+    {
+      headers:
+        adminHeaders(adminToken)
+    }
+  );
+}
+
+export function getApplicationCommandState(
+  adminToken,
+  serverId,
+  commandId
+) {
+  return apiFetch(
+    `/api/server/${serverId}/commands/${commandId}`,
+    {
+      headers:
+        adminHeaders(adminToken)
+    }
+  );
+}

@@ -84,7 +84,9 @@ async function applicationAction(req, res) {
         RESTART: "APP_RESTART",
         ROLLBACK: "APP_ROLLBACK",
         REMOVE: "APP_REMOVE",
-        LOGS: "APP_LOGS"
+        LOGS: "APP_LOGS",
+        "DEPLOY-KEY":
+            "APP_GENERATE_DEPLOY_KEY"
     };
     const commandType =
         types[action];

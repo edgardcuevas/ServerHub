@@ -1,12 +1,15 @@
 import {
   useEffect,
+  useRef,
   useState
 } from "react";
 import {
   applicationAction,
   createApplication,
   deployApplication,
+  getApplicationCommandState,
   getApplications,
+  getApplicationEvents,
   getApplicationDeployments
 } from "../../services/applicationService";
 import Button from "../ui/Button";
@@ -31,12 +34,27 @@ function ApplicationPanel({
     useState(false);
   const [confirmRemove, setConfirmRemove] =
     useState(null);
+  const [activeCommandId, setActiveCommandId] =
+    useState(null);
+  const [activeCommandKind, setActiveCommandKind] =
+    useState("");
+  const [activeCommandApplicationId, setActiveCommandApplicationId] =
+    useState(null);
+  const [deployKey, setDeployKey] =
+    useState(null);
+  const [logs, setLogs] =
+    useState([]);
+  const eventCursor =
+    useRef(0);
   const [form, setForm] =
     useState({
       name: "",
+      sourceType: "IMAGE",
       source: "",
+      branch: "",
       internalPort: "",
-      memoryLimit: ""
+      memoryLimit: "",
+      healthcheck: ""
     });
 
   async function load() {
@@ -85,6 +103,123 @@ function ApplicationPanel({
     };
   }, [serverId, adminToken]);
 
+  useEffect(() => {
+    if (!activeCommandId) return undefined;
+
+    let active = true;
+    let inFlight = false;
+
+    async function pollCommand() {
+      if (inFlight) return;
+      inFlight = true;
+
+      try {
+        const [eventsResponse, stateResponse] =
+          await Promise.all([
+            getApplicationEvents(
+              adminToken,
+              serverId,
+              activeCommandId,
+              eventCursor.current
+            ),
+            getApplicationCommandState(
+              adminToken,
+              serverId,
+              activeCommandId
+            )
+          ]);
+
+        if (!active) return;
+
+        const events =
+          eventsResponse.events || [];
+
+        if (events.length > 0) {
+          setLogs((previous) =>
+            [...previous, ...events].slice(-500)
+          );
+          eventCursor.current =
+            eventsResponse.nextSeq ??
+            eventCursor.current;
+        }
+
+        const status =
+          stateResponse.command?.status;
+
+        if (
+          status === "COMPLETED" ||
+          status === "FAILED"
+        ) {
+          if (
+            activeCommandKind ===
+              "DEPLOY_KEY"
+          ) {
+            if (status === "COMPLETED") {
+              const publicKey =
+                stateResponse.command
+                  ?.result?.publicKey;
+
+              if (publicKey) {
+                setDeployKey({
+                  applicationId:
+                    activeCommandApplicationId,
+                  publicKey
+                });
+              } else {
+                setError(
+                  "El agente completó la operación, pero no devolvió la clave pública"
+                );
+              }
+            } else {
+              setError(
+                stateResponse.command
+                  ?.result?.error ||
+                  "No se pudo generar la deploy key"
+              );
+            }
+          }
+
+          setActiveCommandId(null);
+          setActiveCommandKind("");
+          setActiveCommandApplicationId(null);
+          const applicationsResponse =
+            await getApplications(
+              adminToken,
+              serverId
+            );
+          if (active) {
+            setApplications(
+              applicationsResponse.applications || []
+            );
+          }
+        }
+      } catch (failure) {
+        if (active) {
+          setError(
+            failure.message ||
+              "No se pudo consultar el progreso"
+          );
+        }
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    const timer =
+      setInterval(pollCommand, 2000);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [
+    activeCommandId,
+    activeCommandKind,
+    activeCommandApplicationId,
+    adminToken,
+    serverId
+  ]);
+
   async function choose(application) {
     setSelected(application);
     const response =
@@ -110,10 +245,11 @@ function ApplicationPanel({
           {
             name:
               form.name,
-            sourceType:
-              "IMAGE",
+            sourceType: form.sourceType,
             source:
               form.source,
+            branch:
+              form.branch || null,
             internalPort:
               form.internalPort
                 ? Number(
@@ -122,6 +258,9 @@ function ApplicationPanel({
                 : null,
             memoryLimit:
               form.memoryLimit ||
+              null,
+            healthcheck:
+              form.healthcheck.trim() ||
               null
           }
         );
@@ -130,9 +269,12 @@ function ApplicationPanel({
       );
       setForm({
         name: "",
+        sourceType: "IMAGE",
         source: "",
+        branch: "",
         internalPort: "",
-        memoryLimit: ""
+        memoryLimit: "",
+        healthcheck: ""
       });
       await load();
       if (
@@ -156,11 +298,20 @@ function ApplicationPanel({
   async function deploy(application) {
     setWorking(true);
     try {
-      await deployApplication(
+      await choose(application);
+      const response =
+        await deployApplication(
         adminToken,
         serverId,
         application.id
       );
+      eventCursor.current = 0;
+      setLogs([]);
+      setActiveCommandId(
+        response.commandId
+      );
+      setActiveCommandKind("DEPLOY");
+      setActiveCommandApplicationId(null);
       showToast(
         "Despliegue en curso"
       );
@@ -182,12 +333,42 @@ function ApplicationPanel({
   ) {
     setWorking(true);
     try {
-      await applicationAction(
+      if (
+        actionName === "logs" ||
+        actionName === "deploy-key"
+      ) {
+        await choose(application);
+      }
+
+      const response =
+        await applicationAction(
         adminToken,
         serverId,
         application.id,
         actionName
       );
+      if (actionName === "logs") {
+        eventCursor.current = 0;
+        setLogs([]);
+        setActiveCommandId(
+          response.commandId
+        );
+        setActiveCommandKind("LOGS");
+        setActiveCommandApplicationId(null);
+      } else if (actionName === "deploy-key") {
+        eventCursor.current = 0;
+        setLogs([]);
+        setDeployKey(null);
+        setActiveCommandApplicationId(
+          application.id
+        );
+        setActiveCommandId(
+          response.commandId
+        );
+        setActiveCommandKind(
+          "DEPLOY_KEY"
+        );
+      }
       showToast(
         actionName === "remove"
           ? "Eliminación en curso"
@@ -231,7 +412,36 @@ function ApplicationPanel({
             />
           </label>
           <label>
-            Imagen Docker
+            Tipo de fuente
+            <select
+              value={form.sourceType}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  sourceType:
+                    event.target.value,
+                  source: "",
+                  branch: ""
+                })
+              }
+            >
+              <option value="IMAGE">
+                Imagen Docker
+              </option>
+              <option value="GIT">
+                Repositorio Git público
+              </option>
+              <option value="GIT_PRIVATE">
+                Repositorio privado de GitHub
+              </option>
+            </select>
+          </label>
+          <label>
+            {form.sourceType === "GIT"
+              ? "URL HTTPS del repositorio"
+              : form.sourceType === "GIT_PRIVATE"
+                ? "URL SSH del repositorio"
+              : "Imagen Docker"}
             <input
               value={form.source}
               onChange={(event) =>
@@ -242,9 +452,33 @@ function ApplicationPanel({
                 })
               }
               required
-              placeholder="nginx:alpine"
+              placeholder={
+                form.sourceType === "GIT"
+                  ? "https://github.com/usuario/proyecto.git"
+                  : form.sourceType === "GIT_PRIVATE"
+                    ? "git@github.com:usuario/proyecto.git"
+                  : "nginx:alpine"
+              }
             />
           </label>
+          {["GIT", "GIT_PRIVATE"].includes(
+            form.sourceType
+          ) && (
+            <label>
+              Rama (opcional)
+              <input
+                value={form.branch}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    branch:
+                      event.target.value
+                  })
+                }
+                placeholder="main"
+              />
+            </label>
+          )}
           <label>
             Puerto interno
             <input
@@ -278,6 +512,27 @@ function ApplicationPanel({
               }
               placeholder="512m"
             />
+          </label>
+          <label>
+            Healthcheck (opcional)
+            <textarea
+              value={form.healthcheck}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  healthcheck:
+                    event.target.value
+                })
+              }
+              maxLength={500}
+              rows={3}
+              placeholder="curl -fsS http://localhost:3000/health"
+            />
+            <small>
+              Un comando de una sola línea (máx. 500 caracteres),
+              ejecutado dentro del contenedor. El despliegue nuevo
+              sustituye al activo cuando esté saludable.
+            </small>
           </label>
           <Button
             type="submit"
@@ -346,6 +601,33 @@ function ApplicationPanel({
                   >
                     Desplegar
                   </Button>
+                  {application.source_type ===
+                    "GIT_PRIVATE" && (
+                      <Button
+                        variant="ghost"
+                        onClick={() =>
+                          action(
+                            application,
+                            "deploy-key"
+                          )
+                        }
+                        disabled={working}
+                      >
+                        Generar deploy key
+                      </Button>
+                    )}
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      action(
+                        application,
+                        "logs"
+                      )
+                    }
+                    disabled={working}
+                  >
+                    Ver logs
+                  </Button>
                   <Button
                     variant="ghost"
                     onClick={() =>
@@ -411,8 +693,45 @@ function ApplicationPanel({
                     }
                   </p>
                 )}
+
               </div>
             )
+          )}
+          {deployKey?.publicKey &&
+            selected.id ===
+              deployKey.applicationId && (
+              <div className="app-deploy-key">
+                <h3>Deploy key de solo lectura</h3>
+                <p>
+                  Añádela en GitHub: Settings → Deploy keys.
+                  No habilites permiso de escritura.
+                </p>
+                <pre>{deployKey.publicKey}</pre>
+              </div>
+            )}
+          {logs.length > 0 && (
+            <div className="app-live-log">
+              <h3>
+                {activeCommandId
+                  ? "Progreso en vivo"
+                  : "Logs de aplicación"}
+              </h3>
+              <pre aria-live="polite">
+                {logs.map((event) => (
+                  <span
+                    key={`${event.seq}-${event.created_at}`}
+                    className={
+                      event.stream === "stderr"
+                        ? "app-live-log__stderr"
+                        : ""
+                    }
+                  >
+                    {event.message}
+                    {"\n"}
+                  </span>
+                ))}
+              </pre>
+            </div>
           )}
         </div>
       )}
