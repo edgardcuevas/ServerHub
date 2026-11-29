@@ -1,4 +1,4 @@
-const axios = require("axios");
+const http = require("../utils/http");
 
 const config = require("../config/config.json");
 const logger = require("../utils/logger");
@@ -66,8 +66,8 @@ const firma = generarFirmaPeticion({
     secret: credentials.agentSecret
 });
 
-await axios.post(
-    `${config.apiUrl}/api/agent/system-info`,
+await http.post(
+    "/api/agent/system-info",
     payload,
     {
         headers: {

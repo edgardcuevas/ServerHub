@@ -12,7 +12,8 @@ function AddServerModal({ onClose, onCreated }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [registrationKey, setRegistrationKey] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [installCommand, setInstallCommand] = useState("");
+  const [copied, setCopied] = useState("");
   const showToast = useToast();
 
   async function crearServidor(e) {
@@ -36,6 +37,7 @@ function AddServerModal({ onClose, onCreated }) {
 
       if (keyDatos.success) {
         setRegistrationKey(keyDatos.key.registration_key);
+        setInstallCommand(keyDatos.install?.command || "");
       } else {
         onClose();
       }
@@ -47,12 +49,17 @@ function AddServerModal({ onClose, onCreated }) {
     }
   }
 
-function copiarClave() {
-  navigator.clipboard.writeText(registrationKey);
-  setCopied(true);
-  showToast("Clave copiada al portapapeles");
-  setTimeout(() => setCopied(false), 2000);
-}
+  async function copiar(texto, tipo) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopied(tipo);
+      showToast("Copiado al portapapeles");
+      setTimeout(() => setCopied(""), 2000);
+    } catch (error) {
+      console.error(error);
+      showToast("No se pudo copiar", "danger");
+    }
+  }
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -61,8 +68,7 @@ function copiarClave() {
           <>
             <h3 className="modal__title">Agregar servidor</h3>
             <p className="modal__sub">
-              Regístralo aquí y luego vincula el agente con la clave que te
-              daremos.
+              Regístralo aquí y te daremos un comando para instalarlo.
             </p>
 
             <form onSubmit={crearServidor} noValidate>
@@ -112,16 +118,50 @@ function copiarClave() {
           <>
             <h3 className="modal__title">Servidor creado</h3>
             <p className="modal__sub">
-              Instala el agente en tu VPS y usa esta clave para vincularlo.
-              Vence en 24 horas.
+              Copia este comando y ejecútalo en tu servidor con una sesión de
+              administrador. Instala el agente y lo vincula solo.
             </p>
 
-            <div className="key-box">
-              <span className="key-box__value">{registrationKey}</span>
-              <Button type="button" variant="ghost" onClick={copiarClave}>
-                {copied ? "Copiado" : "Copiar"}
-              </Button>
-            </div>
+            {installCommand ? (
+              <>
+                <pre className="code-block">{installCommand}</pre>
+                <Button
+                  type="button"
+                  variant="primary"
+                  className="sh-btn--block"
+                  onClick={() => copiar(installCommand, "command")}
+                >
+                  {copied === "command" ? "Copiado" : "Copiar comando"}
+                </Button>
+              </>
+            ) : (
+              <div className="sh-alert">
+                No se pudo preparar el comando automático. Usa la clave de
+                abajo con la instalación manual.
+              </div>
+            )}
+
+            <p className="modal__hint">
+              La clave vence en 24 horas y se usa una sola vez.
+            </p>
+
+            <details className="install-manual">
+              <summary>Instalación manual</summary>
+              <p className="modal__hint">
+                Para Windows o si prefieres ejecutar el instalador a mano,
+                usa esta clave:
+              </p>
+              <div className="key-box">
+                <span className="key-box__value">{registrationKey}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => copiar(registrationKey, "key")}
+                >
+                  {copied === "key" ? "Copiado" : "Copiar"}
+                </Button>
+              </div>
+            </details>
 
             <div className="modal__actions">
               <Button

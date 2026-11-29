@@ -17,6 +17,7 @@ El sistema esta compuesto por un frontend React/Vite, una API REST Express, Post
 - Inicio, detencion y reinicio de servicios remotos.
 - Exploracion, descarga, subida, creacion de carpetas, renombrado, eliminacion y movimiento de archivos.
 - Ejecucion de comandos mediante una cola consultada por el agente.
+- Preparacion automatizada de servidores Linux (inspect, packages, Docker oficial, servicio, red edge, Caddy, firewall, usuario deploy) con preflight, idempotencia, reintento por paso y log en vivo.
 
 ## 3. Arquitectura y flujo
 
@@ -119,7 +120,27 @@ node src/index.js SHUB-XXXX-XXXX
 
 La clave se genera desde `POST /api/registration-keys` y se utiliza una sola vez. El agente requiere Node.js 18 o superior y soporta Windows y sistemas Unix. Sus pruebas se ejecutan con `npm test`; la validacion contra el backend real, con `npm run test:e2e`.
 
-En Linux puede instalarse como servicio systemd:
+En Linux puede instalarse con un solo comando. El panel lo muestra al crear el servidor y en la pestaña **Instalación** de la ficha administrativa:
+
+```bash
+curl -fsSL http://servidor:3000/api/agent/install.sh \
+  | sudo bash -s -- \
+      --api-url http://servidor:3000 \
+      --registration-key SHUB-XXXX-XXXX
+```
+
+Descarga la última versión publicada, comprueba su SHA-256, instala Node.js 18+ si falta y deja el servicio activo. La dirección puede ser una IP o un dominio: se toma del Host con el que se entra al panel, salvo que `PUBLIC_BASE_URL` fije otra.
+
+Si el panel puede cambiar de dirección, añade una o varias URLs de respaldo. El agente las probará en orden cuando la principal no responda:
+
+```bash
+curl -fsSL http://servidor:3000/api/agent/install.sh \
+  | sudo bash -s -- \
+      --api-url http://servidor:3000 \
+      --api-fallback-url https://panel.ejemplo.com
+```
+
+También se puede usar el instalador clásico desde el repositorio:
 
 ```bash
 sudo bash ./scripts/install.sh \
@@ -127,7 +148,7 @@ sudo bash ./scripts/install.sh \
   --registration-key SHUB-XXXX-XXXX
 ```
 
-El instalador copia el agente a `/opt/serverhub-agent`, escribe las credenciales en `/var/lib/serverhub/credentials.json` y habilita `serverhub-agent.service`. Por defecto el servicio corre como `root`, porque administra servicios y archivos de todo el sistema; `--user` permite cambiarlo, con la advertencia de que esas operaciones pueden fallar. `--api-url` ajusta `apiUrl` en la configuración instalada; sin esa opción, edítalo antes de registrar. Sin clave de registro deja el servicio instalado y muestra los pasos para registrar el agente.
+El instalador copia el agente a `/opt/serverhub-agent`, escribe las credenciales en `/var/lib/serverhub/credentials.json` y habilita `serverhub-agent.service`. Si falta Node.js 18 o superior, lo instala automáticamente con el repositorio oficial o, como respaldo, con el paquete de la distribución; `--no-node-install` desactiva esa instalación. Por defecto el servicio corre como `root`, porque administra servicios y archivos de todo el sistema; `--user` permite cambiarlo, con la advertencia de que esas operaciones pueden fallar. `--api-url` ajusta `apiUrl` en la configuración instalada; sin esa opción, edítalo antes de registrar. Sin clave de registro deja el servicio instalado y muestra los pasos para registrar el agente.
 
 #### Versiones de Linux soportadas
 
@@ -183,6 +204,9 @@ Copia `backend/.env.example` a `backend/.env` y cambia los valores de ejemplo. E
 | `COOKIE_SAMESITE` | `SameSite` de las cookies de sesion: `lax`, `strict` o `none` | `lax` |
 | `COOKIE_SECURE` | Marca `Secure` en las cookies. `none` la fuerza | `true` en produccion |
 | `AGENT_AUTH_MODE` | `legacy` acepta la firma antigua del agente; `strict` solo la nueva | `legacy` |
+| `AGENT_RELEASES_DIR` | Directorio con los paquetes publicados y el manifiesto | `backend/releases` |
+| `AGENT_INSTALLER_PATH` | Instalador de un solo comando que sirve `/api/agent/install.sh` | `<AGENT_RELEASES_DIR>/install.sh` |
+| `PUBLIC_BASE_URL` | URL publica del panel para armar el comando de instalacion. Si falta, se usa el Host de la peticion | Sin valor |
 
 `TRUST_PROXY=true` confia en todos los proxies; usalo solo si el backend no es accesible directamente desde clientes. En topologias con varios saltos, configura el numero exacto de proxies confiables.
 
@@ -203,11 +227,16 @@ El codigo carga estas variables con `dotenv`.
 | Campo | Uso | Valor actual |
 |---|---|---|
 | `apiUrl` | URL del backend | `http://localhost:3000` |
+| `apiFallbackUrls` | Lista ordenada de URLs alternativas; se prueba la siguiente si la principal no responde (error de red o 502/503/504) | `[]` |
 | `agentToken` | Token persistido despues del registro | Vacio inicialmente |
 | `agentSecret` | Secreto persistido despues del registro | Vacio inicialmente |
 | `heartbeatIntervalMs` | Intervalo de heartbeat | `10000` |
 | `statsIntervalMs` | Intervalo de metricas | `10000` |
 | `version` | Version reportada | `1.0.0` |
+
+El agente usa `fetch` nativo para todas sus peticiones y carga `systeminformation` la primera vez que necesita métricas, no al arrancar. La unidad systemd arranca Node con `--max-old-space-size=192`: es un proceso pequeño y de larga vida, y el límite evita que una fuga ocasional se coma la RAM del servidor.
+
+`apiFallbackUrls` se puede rellenar al instalar con `--api-fallback-url` (repetible) o editando `config.json`. El agente recuerda la última URL que respondió y prueba las demás cuando falla la conexión o un proxy devuelve 502/503/504; los errores 4xx no se reintentan.
 
 ### Agente: variables de entorno y credenciales
 
@@ -484,6 +513,10 @@ Todas las rutas tienen el prefijo indicado. Las rutas no marcadas como publicas 
 | POST | `/api/agent/stats` | Agente |
 | POST | `/api/agent/system-info` | Agente |
 | GET | `/api/agent/releases/:file` | Publico (firma Ed25519) |
+| GET | `/api/agent/bootstrap` | Publico: ultima version, SHA-256 y URL del paquete |
+| GET | `/api/agent/install.sh` | Publico: instalador de un solo comando |
+
+`POST /api/registration-keys` devuelve, junto a la clave, un objeto `install` con `baseUrl` y `command`: el comando completo que la UI muestra y copia. La URL se toma de `PUBLIC_BASE_URL` o, si no esta definida, del `Host` de la peticion; si el `Host` no es valido, `command` llega como `null` y la interfaz ofrece la instalacion manual con la clave.
 | POST | `/api/agent/refresh-token` | Agente |
 | POST | `/api/agent/token-info` | Agente |
 | GET | `/api/alerts` | JWT |
@@ -535,6 +568,9 @@ Los canales aceptan `type` `email`, `webhook` o `telegram`. En la respuesta, el 
 | POST | `/api/server/:id/files/move` | JWT + sesion administrativa |
 | POST | `/api/server/:id/system/reboot` | JWT + sesion administrativa |
 | GET | `/api/server/:id/technologies/discovery` | JWT + sesion administrativa |
+| GET | `/api/server/:id/preparation` | JWT + sesion administrativa |
+| POST | `/api/server/:id/preparation` | JWT + sesion administrativa |
+| POST | `/api/server/:id/preparation/steps/:step/retry` | JWT + sesion administrativa |
 | GET | `/api/server/:id/commands/:commandId` | JWT + sesion administrativa |
 | POST | `/api/transfers/:id/download` | JWT + sesion administrativa |
 | GET | `/api/transfers/download/:transferId` | JWT + sesion administrativa de la transferencia |
@@ -552,7 +588,7 @@ Los canales aceptan `type` `email`, `webhook` o `telegram`. En la respuesta, el 
 | POST | `/api/agent/commands/complete` | Agente firmado |
 | GET | `/api/agent/commands/download/:id` | JWT y propiedad del servidor |
 
-Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM` y `UPDATE_AGENT`.
+Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT` y `PREPARE_SERVER`.
 
 ## 11. Interfaz frontend
 
@@ -564,7 +600,7 @@ Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GE
 - `/`: redireccion a `/dashboard`.
 - Cualquier otra ruta muestra `NotFound`.
 
-El listado de servidores se carga al entrar y despues de eliminar. El dashboard usa polling de 20 segundos. El detalle actualiza agente y ultima metrica cada 15 segundos, sin recargar el historial en cada ciclo.
+El listado de servidores se carga al entrar y despues de eliminar. El dashboard usa polling de 20 segundos. El detalle actualiza agente y ultima metrica cada 15 segundos, sin recargar el historial en cada ciclo. La pestaña de preparacion del servidor (`/servers/:id/admin`) consulta el estado cada 2 segundos y los eventos del paso en curso.
 
 La sesion no se guarda en `localStorage`. `frontend/src/services/apiClient.js` centraliza las peticiones: envia `credentials: "include"` para que viajen las cookies httpOnly, añade `X-CSRF-Token` en las peticiones de escritura y, ante un `401`, intenta **una sola vez** `POST /api/auth/refresh`; si tambien falla, redirige a `/login`. Las peticiones simultaneas comparten la misma promesa de refresh para no rotar el token dos veces. El token CSRF vive en memoria y, tras recargar, se recupera de la cookie legible `sh_csrf`.
 

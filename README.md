@@ -15,6 +15,7 @@ Sistema web para registrar, monitorear y administrar servidores mediante un agen
 - Dashboard agregado y consulta de alertas.
 - Sesiones administrativas temporales para operaciones remotas.
 - Gestión remota de servicios y archivos mediante comandos ejecutados por el agente.
+- Preparación automatizada de servidores Linux (Docker CE desde su repositorio oficial, Caddy en 80/443, UFW/firewalld, usuario `deploy`) con preflight, idempotencia y reintento por paso.
 
 ## Arquitectura
 
@@ -90,7 +91,20 @@ Sustituye la clave por una generada desde la API o el dashboard. El agente sopor
 - Windows: `%ProgramData%\ServerHub\credentials.json`.
 - Linux: `$SERVERHUB_CREDENTIALS_PATH` si está definida; si no, `/etc/serverhub/credentials.json` cuando el usuario puede escribir en `/etc/serverhub`; en caso contrario, `~/.serverhub/credentials.json`.
 
-En Linux se puede instalar como servicio systemd:
+En Linux, el camino recomendado es un solo comando. Se copia desde el panel al crear el servidor (o desde la pestaña **Instalación** de su ficha administrativa):
+
+```bash
+curl -fsSL http://servidor:3000/api/agent/install.sh \
+  | sudo bash -s -- \
+      --api-url http://servidor:3000 \
+      --registration-key SHUB-XXXX-XXXX
+```
+
+El comando descarga la última versión publicada, comprueba su SHA-256, instala Node.js 18+ si falta y deja `serverhub-agent.service` activo y vinculado al servidor. La URL puede ser una IP o un dominio: el panel usa la misma dirección con la que se entra a él, salvo que se defina `PUBLIC_BASE_URL`.
+
+Si el panel puede cambiar de dirección, añade `--api-fallback-url https://panel.ejemplo.com` (repetible): el agente probará esas URLs cuando la principal no responda.
+
+Si se prefiere el instalador clásico desde un checkout del repositorio:
 
 ```bash
 sudo bash serverhub-agent/scripts/install.sh \
@@ -98,7 +112,7 @@ sudo bash serverhub-agent/scripts/install.sh \
   --registration-key SHUB-XXXX-XXXX
 ```
 
-El instalador copia el agente a `/opt/serverhub-agent`, guarda las credenciales en `/var/lib/serverhub/credentials.json` y habilita `serverhub-agent.service`. Por defecto el servicio corre como `root`, porque administra servicios y archivos de todo el sistema; `--user` permite usar otro usuario, con la advertencia de que esas operaciones pueden fallar. `--api-url` ajusta `apiUrl` en la configuración instalada; sin esa opción, edítalo antes de registrar. Sin `--registration-key` deja el servicio instalado y explica cómo registrar el agente antes de arrancarlo.
+El instalador copia el agente a `/opt/serverhub-agent`, guarda las credenciales en `/var/lib/serverhub/credentials.json` y habilita `serverhub-agent.service`. Si falta Node.js 18 o superior, lo instala automáticamente: usa el repositorio oficial de Node.js y, si no está disponible, el paquete de la distribución; `--no-node-install` desactiva esa instalación. Por defecto el servicio corre como `root`, porque administra servicios y archivos de todo el sistema; `--user` permite usar otro usuario, con la advertencia de que esas operaciones pueden fallar. `--api-url` ajusta `apiUrl` en la configuración instalada; sin esa opción, edítalo antes de registrar. Sin `--registration-key` deja el servicio instalado y explica cómo registrar el agente antes de arrancarlo.
 
 ### Sistemas operativos soportados
 

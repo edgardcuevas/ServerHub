@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Validacion funcional de extremo a extremo.
  *
  * Monta la aplicacion real y recorre el ciclo completo de un
@@ -504,7 +504,7 @@ function comprobar(
         "/api/agent/register",
         {
             registrationKey,
-            version: "1.0.0",
+            version: "1.1.0",
             hostname: "host-e2e",
             operatingSystem: "Linux",
             architecture: "x64"
@@ -529,7 +529,7 @@ function comprobar(
         "/api/agent/register",
         {
             registrationKey,
-            version: "1.0.0",
+            version: "1.1.0",
             hostname: "otro",
             operatingSystem: "Linux",
             architecture: "x64"
@@ -750,7 +750,105 @@ function comprobar(
         )
     );
 
-    console.log("\n[6] Aislamiento entre usuarios");
+    console.log("\n[6] Preparacion por pasos");
+
+    const inicial = await call(
+        "GET",
+        `/api/server/${serverId}/preparation`,
+        { token, adminToken }
+    );
+
+    comprobar(
+        "la preparacion inicial no existe y deja empezar",
+        inicial.status === 200 &&
+        inicial.body.preparation === null &&
+        inicial.body.canStart === true,
+        `${inicial.status} ${JSON.stringify(inicial.body).slice(0, 120)}`
+    );
+
+    const revision = await call(
+        "POST",
+        `/api/server/${serverId}/preparation`,
+        {
+            token,
+            adminToken,
+            cuerpo: { mode: "INSPECT" }
+        }
+    );
+
+    comprobar(
+        "revisar servidor crea una ejecucion 201",
+        revision.status === 201 &&
+        revision.body.preparation?.status === "RUNNING" &&
+        revision.body.steps?.length === 1,
+        `${revision.status} ${JSON.stringify(revision.body).slice(0, 140)}`
+    );
+
+    const comandoPreparacion =
+        await esperarComando(
+            agentToken,
+            agentSecret,
+            "PREPARE_SERVER"
+        );
+
+    comprobar(
+        "el agente recibe el paso inspect",
+        comandoPreparacion?.payload?.step === "inspect",
+        JSON.stringify(comandoPreparacion?.payload)
+    );
+
+    const finPreparacion =
+        await callAgente(
+            "/api/agent/commands/complete",
+            agentToken,
+            agentSecret,
+            {
+                commandId:
+                    comandoPreparacion?.id,
+                status: "COMPLETED",
+                result: {
+                    status: "COMPLETED",
+                    step: "inspect",
+                    summary: {
+                        distro: "Ubuntu"
+                    },
+                    warnings: []
+                }
+            }
+        );
+
+    comprobar(
+        "el resultado del paso se acepta",
+        finPreparacion.status === 200,
+        `${finPreparacion.status} ${JSON.stringify(finPreparacion.body).slice(0, 120)}`
+    );
+
+    const cerrada = await call(
+        "GET",
+        `/api/server/${serverId}/preparation`,
+        { token, adminToken }
+    );
+
+    comprobar(
+        "la revision termina COMPLETED",
+        cerrada.body.preparation?.status === "COMPLETED" &&
+        cerrada.body.steps?.[0]?.status === "COMPLETED",
+        `${cerrada.body.preparation?.status} ${cerrada.body.steps?.[0]?.status}`
+    );
+
+    const reintentoInvalido = await call(
+        "POST",
+        `/api/server/${serverId}/preparation/steps/inspect/retry`,
+        { token, adminToken, cuerpo: {} }
+    );
+
+    comprobar(
+        "no se reintenta una revision ya cerrada",
+        reintentoInvalido.status === 409,
+        `${reintentoInvalido.status}`
+    );
+
+    console.log("\n[7] Aislamiento entre usuarios");
 
     const otro = await call(
         "POST", "/api/auth/register",
@@ -804,7 +902,7 @@ function comprobar(
         `${intrusoOrden.status}`
     );
 
-    console.log("\n[7] Validacion de parametros");
+    console.log("\n[8] Validacion de parametros");
 
     const idMalo = await call(
         "GET", "/api/server/abc",
@@ -879,7 +977,7 @@ function comprobar(
 
     }
 
-    console.log("\n[8] Rate limiting");
+    console.log("\n[9] Rate limiting");
 
     letLimited = 0;
 
@@ -918,7 +1016,7 @@ function comprobar(
         `${loginLegitimo.status}`
     );
 
-    console.log("\n[9] Health y dashboard");
+    console.log("\n[10] Health y dashboard");
 
     const health = await call(
         "GET", "/api/health"
@@ -971,7 +1069,7 @@ function comprobar(
         JSON.stringify(panel).slice(0, 100)
     );
 
-    console.log("\n[10] Cabeceras de seguridad en respuestas reales");
+    console.log("\n[11] Cabeceras de seguridad en respuestas reales");
 
     const r = await fetch(`${BASE}/api/health`);
 
@@ -1015,7 +1113,7 @@ function comprobar(
         rCORS.headers.get("access-control-allow-origin")
     );
 
-    console.log("\n[11] El endpoint de datos falsos no existe");
+    console.log("\n[12] El endpoint de datos falsos no existe");
 
     const info = await fetch(
         `${BASE}/api/server/info`,
@@ -1042,7 +1140,7 @@ function comprobar(
         `${info.status}`
     );
 
-    console.log("\n[12] Correcciones de consultas (Fase 1.2)");
+    console.log("\n[13] Correcciones de consultas (Fase 1.2)");
 
     const pagina1 = await call(
         "GET", "/api/server?page=1&limit=1",
@@ -1124,7 +1222,7 @@ function comprobar(
         )
     );
 
-    console.log("\n[13] Transferencias por stream con los registros reales");
+    console.log("\n[14] Transferencias por stream con los registros reales");
 
     const rutaDescarga =
         `/api/transfers/${serverId}/download`;
@@ -1370,7 +1468,7 @@ function comprobar(
         `${respuestaSubida.status} ${JSON.stringify(cuerpoSubida).slice(0, 120)}`
     );
 
-    console.log("\n[14] Cookies, CSRF, refresh y logout");
+    console.log("\n[15] Cookies, CSRF, refresh y logout");
 
     const perfilCookie = await call(
         "GET", "/api/auth/profile",

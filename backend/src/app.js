@@ -26,6 +26,11 @@ const agentReleaseRoutes =
     require(
         "./routes/agent-release.routes"
     );
+
+const agentInstallerRoutes =
+    require(
+        "./routes/agent-installer.routes"
+    );
 const dashboardRoutes =
     require("./routes/dashboard.routes");
 const healthRoutes =
@@ -128,6 +133,10 @@ app.use("/api/registration-keys", registrationKeyRoutes);
 app.use(
     "/api/agent/releases",
     agentReleaseRoutes
+);
+app.use(
+    "/api/agent",
+    agentInstallerRoutes
 );
 app.use("/api/agent", agentRoutes);
 app.use("/api/dashboard", dashboardRoutes);

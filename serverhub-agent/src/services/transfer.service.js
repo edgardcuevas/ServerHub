@@ -1,14 +1,11 @@
 const fs = require("fs");
-const axios = require("axios");
+const http = require("../utils/http");
 
 const {
     pipeline
 } = require(
     "stream/promises"
 );
-
-const config =
-    require("../config/config.json");
 
 const {
     loadCredentials
@@ -78,8 +75,8 @@ async function streamDownload(
                     });
 
                 const response =
-                    await axios.post(
-                        `${config.apiUrl}/api/transfers/stream/${transferId}`,
+                    await http.post(
+                        `/api/transfers/stream/${transferId}`,
                         stream,
                         {
                             headers: {
@@ -98,10 +95,7 @@ async function streamDownload(
                                 "X-Agent-Signature":
                                     firma
                             },
-                            maxBodyLength:
-                                Infinity,
-                            maxContentLength:
-                                Infinity
+                            timeout: 0
                         }
                     );
 
@@ -178,8 +172,8 @@ async function streamUpload(
         });
 
     const response =
-        await axios.post(
-            `${config.apiUrl}/api/transfers/upload-stream/${transferId}`,
+        await http.post(
+            `/api/transfers/upload-stream/${transferId}`,
             null,
             {
                 headers: {
@@ -203,16 +197,7 @@ async function streamUpload(
                     "stream",
 
                 timeout:
-                    0,
-
-                maxBodyLength:
-                    Infinity,
-
-                maxContentLength:
-                    Infinity,
-
-                decompress:
-                    false
+                    0
             }
         );
 

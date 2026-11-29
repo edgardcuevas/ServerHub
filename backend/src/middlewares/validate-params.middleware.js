@@ -1,27 +1,11 @@
 ﻿/**
- * Valida los parametros de ruta que son enteros.
- *
- * Sin esto, un :id no numerico llega a una columna integer,
- * PostgreSQL rechaza el tipo y el controlador responde 500 con
- * su mensaje crudo, que filtra el motor de base de datos. Lo
- * dispara cualquier usuario autenticado escribiendo una letra
- * en un id.
- *
- * Va montado con router.use(), que corre ANTES de que Express
- * decida la ruta, cuando req.params todavia esta vacio. Por eso
- * el id se saca de la URL y no de req.params.
- *
- * NO valida :transferId, que es un UUID. Un id invalido es un
- * 400, no un 404: "abc" no es un servidor que no exista, es una
- * peticion mal formada.
- *
- * Detalle y razon de cada ruta: DOCUMENTACION.md.
+ * Valida :id y :commandId enteros antes de tocar la base.
+ * Sin esto PostgreSQL responde 500 y filtra su motor; un id mal
+ * formado es 400. Va con router.use(), asi que req.params esta
+ * vacio y la URL se parsea a mano. No valida :transferId (UUID).
  */
 
-/**
- * Segmentos de la URL que deben ser enteros. Se compara el
- * nombre del parametro, no el valor.
- */
+// Parametros de ruta que deben ser enteros.
 const PARAMETROS_ENTEROS = new Set([
     "id",
     "commandId"
@@ -31,33 +15,18 @@ const MENSAJE =
     "Identificador no válido";
 
 /**
- * Un id entero: solo digitos, sin cero inicial.
- *
- * Se rechazan los signos, los decimales, los espacios y las
- * letras porque ninguno identifica un registro, y varios llegan
- * hasta PostgreSQL para que sea el quien rechace el tipo.
- *
- * La expresion es ^...$ y no \d, porque \d en JavaScript
- * acepta tambien digitos de otros alfabetos (por ejemplo los
- * arabigos ٣), que PostgreSQL si rechazaria.
+ * Solo digitos, sin cero inicial: ni signos ni decimales ni
+ * digitos de otros alfabetos, que PostgreSQL rechazaria.
  */
 const ENTERO_POSITIVO =
     /^[1-9][0-9]*$/;
 
-/**
- * Maximo de un integer de PostgreSQL: 2147483647.
- *
- * Se comprueba aqui y no se deja que lo decida la base. Un
- * numero mayor llega a la consulta y provoke un 500 con
- * "value out of range" del mismo tipo que se queria evitar.
- */
+// Maximo de un integer de PostgreSQL; se comprueba antes de
+// que la base responda "value out of range" con un 500.
 const MAX_INTEGER =
     2147483647;
 
-/**
- * @param {unknown} valor
- * @returns {boolean}
- */
+// true si es un entero positivo representado como texto.
 function esEnteroPositivo(
     valor
 ) {
@@ -70,14 +39,8 @@ function esEnteroPositivo(
 }
 
 /**
- * Devuelve los valores de los parametros nombrados en un
- * patron de ruta, o un objeto vacio si la ruta NO es esa.
- *
- * @param {string} pathname Ruta sin query, por ejemplo
- *   "/31766/admin-session".
- * @param {string} patron Ruta de Express, por ejemplo
- *   "/:id/admin-session".
- * @returns {Record<string, string>} Vacio si no coincide.
+ * Devuelve los valores de :param del patron, o {} si la URL no
+ * coincide entera. Ejemplo: "/31766/admin-session".
  */
 function extraerParams(
     pathname,
@@ -90,15 +53,8 @@ function extraerParams(
     const Patron =
         patron.split("/").filter(Boolean);
 
-    /**
-     * El patron debe ocupar la URL entera. Si no, la ruta que
-     * se esta mirando es otra.
-     *
-     * Esto importa: sin esta comprobacion, "/31766/admin-
-     * session" casaria con el patron "/:id/download" y leeria
-     * "admin-session" como si fuera el id, rechazando una
-     * peticion perfectamente valida.
-     */
+    // El patron debe cubrir la URL entera: si no, otra ruta con
+    // distinto numero de segmentos casaria por error.
     if (
         partes.length !== Patron.length
     ) {
@@ -121,11 +77,7 @@ function extraerParams(
             !nombre.startsWith(":")
         ) {
 
-            /**
-             * Segmento fijo del patron (admin-session,
-             * download...). Tiene que coincidir exactamente con
-             * el de la URL, o no estamos ante esa ruta.
-             */
+            // Segmento fijo: tiene que coincidir exactamente.
             if (
                 partes[i] !== nombre
             ) {
@@ -141,10 +93,7 @@ function extraerParams(
         const clave =
             nombre.slice(1);
 
-        /**
-         * Un parametro con sufijo, como ":id?", se acepta
-         * entero o ausente.
-         */
+        // ":id?" acepta el parametro entero o ausente.
         const opcional =
             clave.endsWith("?");
 
@@ -163,11 +112,8 @@ function extraerParams(
 }
 
 /**
- * Middleware de validacion.
- *
- * No necesita recibe nombres: comprueba todas las rutas que
- * declara ROUTAS_A_VALIDAR. Asi no hay que mantener sincronizada
- * una lista de parametros con la de rutas.
+ * Comprueba todas las rutas de ROUTAS_A_VALIDAR; asi no hay que
+ * mantener otra lista de parametros.
  *
  * @returns {import('express').RequestHandler}
  */
@@ -193,11 +139,7 @@ function validateIdParams() {
                 const valor =
                     valores[nombre];
 
-                /**
-                 * Ausente: la ruta que lo exige respondera
-                 * por su cuenta. No es problema de este
-                 * middleware.
-                 */
+                // Ausente: la ruta que lo exige respondera por su cuenta.
                 if (
                     valor === undefined
                 ) {
@@ -206,11 +148,7 @@ function validateIdParams() {
 
                 }
 
-                /**
-                 * Un valor ya decodificado puede no ser
-                 * string si Express lo parseo, aunque en una
-                 * ruta nunca ocurre. Se acepta solo texto.
-                 */
+                // Express podria haber parseado el valor: solo vale texto.
                 if (
                     !esEnteroPositivo(valor) ||
                     Number(valor) >
@@ -235,25 +173,22 @@ function validateIdParams() {
 }
 
 /**
- * Rutas cuyo :id o :commandId debe ser entero.
- *
- * Solo las que tienen id numerico. Se omiten a proposito las
- * de :transferId, que es un UUID.
- *
- * Se comparan con el path de la peticion DESPUES de quitar el
- * prefijo del Router: req.path dentro de un router montado en
- * /api/server es "/abc/commands/5", sin "/api/server".
+ * Rutas con :id o :commandId numerico. Se compara con req.path,
+ * ya sin el prefijo /api/server del router. :transferId es UUID.
  */
 const ROUTAS_A_VALIDAR = [
     "/:id",
     "/:id/metrics",
     "/:id/latest",
     "/:id/agent",
+    "/:id/preparation",
+    "/:id/preparation/steps/:step/retry",
     "/:id/verify-password",
     "/:id/admin-session",
     "/:id/admin-session/logout",
     "/:id/admin-session/refresh",
     "/:id/commands/:commandId",
+    "/:id/commands/:commandId/events",
     "/:id/processes",
     "/:id/processes/details",
     "/:id/processes/kill",
@@ -277,7 +212,8 @@ const ROUTAS_A_VALIDAR = [
     "/:id/technologies/discovery",
     "/:id/download",
     "/:id/upload",
-    "/download/:id"
+    "/download/:id",
+    "/:id/events"
 ];
 
 module.exports = {

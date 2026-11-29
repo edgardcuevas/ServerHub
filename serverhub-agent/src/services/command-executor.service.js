@@ -60,8 +60,15 @@ const {
     "./update.service"
 );
 
+const {
+    ejecutarPasoPreparacion
+} = require(
+    "./preparation.service"
+);
+
 async function executeCommand(
-    command
+    command,
+    contexto = {}
 ) {
 
     switch (
@@ -218,6 +225,16 @@ async function executeCommand(
 
     return await actualizarAgente(
         command.payload
+    );
+
+        case "PREPARE_SERVER":
+
+    return await ejecutarPasoPreparacion(
+        command.payload?.step,
+        {
+            reportEvent:
+                contexto.reportEvent
+        }
     );
 
         case "DECOMMISSION":

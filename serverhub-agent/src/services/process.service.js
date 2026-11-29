@@ -12,7 +12,7 @@ const path =
     require("path");
 
 const si =
-    require("systeminformation");
+    require("../utils/si");
 
 
     const {
@@ -125,7 +125,7 @@ async function obtenerDetallesProceso(
     }
 
     const processData =
-        await si.processes();
+        await si().processes();
 
     const processInfo =
         processData.list.find(
@@ -593,7 +593,7 @@ async function iniciarProceso(
 async function obtenerArbolProcesos() {
 
     const processData =
-        await si.processes();
+        await si().processes();
 
     const processMap =
         new Map();

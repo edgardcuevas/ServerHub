@@ -1,7 +1,4 @@
-﻿const axios = require("axios");
-
-const config =
-    require("../config/config.json");
+﻿const http = require("../utils/http");
 
 const logger =
     require("../utils/logger");
@@ -41,6 +38,22 @@ const {
 } = require(
     "./decommission.service"
 );
+
+const {
+    crearReportador
+} = require(
+    "./command-event.service"
+);
+
+/**
+ * Solo los comandos que pueden durar minutos reportan progreso.
+ * El resto (navegar archivos, listar servicios) no debe pagar una
+ * peticion extra por ejecutarse.
+ */
+const COMANDOS_CON_PROGRESO =
+    new Set([
+        "PREPARE_SERVER"
+    ]);
 
 /**
  * consultarComandos() ya no esta y no debe volver: era una copia
@@ -88,11 +101,31 @@ async function ejecutarYCompletar(
 
     let result;
 
+    const reportador =
+        COMANDOS_CON_PROGRESO.has(
+            command.command_type
+        )
+            ? crearReportador(
+                command.id,
+                credentials
+            )
+            : null;
+
     try {
+
+        if (reportador) {
+            reportador.stdout(
+                `Iniciando ${command.command_type}`
+            );
+        }
 
         result =
             await executeCommand(
-                command
+                command,
+                {
+                    reportEvent:
+                        reportador?.emitir
+                }
             );
 
     } catch (error) {
@@ -107,6 +140,24 @@ async function ejecutarYCompletar(
         logger.error(
             `❌ Error ejecutando comando ${command.command_type}: ${error.message}`
         );
+
+    } finally {
+
+        if (reportador) {
+
+            if (commandStatus === "FAILED") {
+                reportador.stderr(
+                    result.error
+                );
+            } else {
+                reportador.stdout(
+                    "Comando completado"
+                );
+            }
+
+            await reportador.cerrar();
+
+        }
 
     }
 
@@ -131,8 +182,8 @@ async function ejecutarYCompletar(
 
     try {
 
-        await axios.post(
-            `${config.apiUrl}/api/agent/commands/complete`,
+        await http.post(
+            "/api/agent/commands/complete",
             resultPayload,
             {
                 headers: {
@@ -211,8 +262,8 @@ async function consultarComandosBatch() {
             });
 
         const response =
-            await axios.post(
-                `${config.apiUrl}/api/agent/commands/pending-batch`,
+            await http.post(
+                "/api/agent/commands/pending-batch",
                 payload,
                 {
                     headers: {

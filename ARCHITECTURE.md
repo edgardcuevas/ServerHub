@@ -63,20 +63,32 @@ El código consulta o escribe estas tablas:
 - `refresh_tokens`: familias y refresh tokens hasheados, con rotación y revocación.
 - `file_transfers`: transferencias de subida y descarga, estado, progreso y caducidad.
 - `agent_commands`: comandos pendientes y sus resultados.
+- `server_preparations`: preparaciones por servidor, modo, estado, paso actual, warnings y reinicio pendiente.
+- `server_preparation_steps`: estado, resumen, warnings y error de cada paso.
 - `audit_logs`: eventos y detalles en JSON.
 
 Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f`; el backend no las ejecuta al arrancar.
 
 ## Comandos remotos
 
-El backend encola comandos en `agent_commands`; el agente los consulta, ejecuta y completa. Están implementados `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM` y `UPDATE_AGENT`.
+El backend encola comandos en `agent_commands`; el agente los consulta, ejecuta y completa. Están implementados `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT` y `PREPARE_SERVER`.
 
 Las operaciones de servicio y archivos se exponen bajo `/api/server/:id`. El agente realiza la operación localmente, con soporte para Windows y Unix según el servicio invocado.
+
+## Preparación del servidor
+
+El backend expone `GET/POST /api/server/:id/preparation` y `POST /api/server/:id/preparation/steps/:step/retry`. Una preparación crea una receta de 8 pasos: `inspect`, `packages`, `docker`, `docker-service`, `edge-network`, `caddy`, `firewall` y `deploy-user`. Cada paso se envía al agente como `PREPARE_SERVER {preparationId, step}`; el agente ejecuta la receta local y reporta eventos en vivo, que el frontend consulta cada 2 segundos.
+
+El preflight del agente bloquea la mutación si el sistema no es Linux preparable, no hay root, la RAM es inferior a 1 GB, el disco libre es inferior a 3 GB, o los puertos 80/443 están ocupados por un proceso no confiable. Por debajo de 5 GB libres se avisa sin bloquear. El agente gatea la versión mínima `>= 1.1.0` y responde `BLOCKED` en Windows/macOS sin efectos.
+
+La preparación avanza paso a paso al completar cada comando; si un paso falla o se bloquea, se puede reintentar solo ese paso. Un job de limpieza marca como `FAILED` los pasos `RUNNING` que superan `PREPARATION_STEP_TIMEOUT_MS` (30 minutos por defecto), lo que permite reintentar tras la muerte del agente.
+
+El primer `FULL` sobre Ubuntu 26.04.1 LTS instaló Docker CE desde el repositorio oficial, levantó Caddy 2 en los puertos 80/443, activó UFW con el puerto SSH real y creó el usuario `deploy` en el grupo `docker`. Una segunda ejecución completó en 15 segundos sin repetir trabajo. La validación real en Fedora queda pendiente por falta de VM.
 
 ## Tareas y sincronización
 
 - Agente: heartbeat cada 10 segundos, métricas cada 10 segundos, polling de comandos cada segundo, renovación preventiva del token cada hora y comprobación diaria de expiración.
-- Backend: detección de agentes offline cada 5 minutos, alertas por umbral cada 5 minutos, envío de notificaciones cada 30 segundos, limpieza de métricas a las 03:00 y limpieza de sesiones administrativas caducadas. Los jobs tienen guarda de no-solapamiento.
+- Backend: detección de agentes offline cada 5 minutos, alertas por umbral cada 5 minutos, envío de notificaciones cada 30 segundos, limpieza de métricas a las 03:00, limpieza de sesiones administrativas caducadas y limpieza cada minuto de pasos de preparación vencidos. Los jobs tienen guarda de no-solapamiento.
 
 ### Alertas y notificaciones
 

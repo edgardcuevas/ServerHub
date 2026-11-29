@@ -1,6 +1,6 @@
 {
   "name": "serverhub-agent",
-  "version": "1.0.1",
+  "version": "1.1.4",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -16,7 +16,6 @@
     "node": ">=18"
   },
   "dependencies": {
-    "axios": "^1.19.0",
     "dotenv": "^17.4.2",
     "systeminformation": "^5.33.1"
   }

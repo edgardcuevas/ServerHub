@@ -24,6 +24,12 @@ const {
 );
 
 const {
+    appendEvents
+} = require(
+    "../controllers/command-event.controller"
+);
+
+const {
     validateIdParams
 } = require(
     "../middlewares/validate-params.middleware"
@@ -39,6 +45,13 @@ router.post(
     "/complete",
     authenticateAgent,
     completeCommand
+);
+
+router.post(
+    "/:id/events",
+    authenticateAgent,
+    validateIdParams(),
+    appendEvents
 );
 
 

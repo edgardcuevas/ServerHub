@@ -1,7 +1,7 @@
 const os = require("os");
 const { exec } = require("child_process");
 const si =
-    require("systeminformation");
+    require("../utils/si");
 
 function obtenerNombreSistema() {
 
@@ -88,7 +88,7 @@ function reiniciarServidor() {
 async function obtenerSistemaOperativo() {
 
     const osInfo =
-        await si.osInfo();
+        await si().osInfo();
 
     const platform =
         osInfo.platform ||

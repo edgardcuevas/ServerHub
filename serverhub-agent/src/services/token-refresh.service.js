@@ -1,7 +1,6 @@
-const axios = require("axios");
+const http = require("../utils/http");
 
 
-const config = require("../config/config.json");
 const logger = require("../utils/logger");
 const { generarFirmaPeticion } = require("../utils/signature");
 const { generarNonce } = require("../utils/nonce");
@@ -35,8 +34,8 @@ async function ejecutarRenovacion() {
     "🔄 Iniciando renovación de token..."
 );
 
-    const response = await axios.post(
-        `${config.apiUrl}/api/agent/refresh-token`,
+    const response = await http.post(
+        "/api/agent/refresh-token",
         payload,
         {
             headers: {

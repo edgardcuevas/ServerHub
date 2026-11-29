@@ -1,7 +1,4 @@
-const axios = require("axios");
-
-const config =
-    require("../config/config.json");
+const http = require("../utils/http");
 
 const logger = require("../utils/logger");
 const { generarFirmaPeticion } =
@@ -43,8 +40,8 @@ async function verificarToken() {
         });
 
         const response =
-            await axios.post(
-                `${config.apiUrl}/api/agent/token-info`,
+            await http.post(
+                "/api/agent/token-info",
                 payload,
                 {
                     headers: {

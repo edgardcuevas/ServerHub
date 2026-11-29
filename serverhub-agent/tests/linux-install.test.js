@@ -42,6 +42,13 @@ const RUTA_INSTALADOR =
         "install.sh"
     );
 
+const RUTA_BOOTSTRAP =
+    path.join(
+        RAIZ,
+        "scripts",
+        "bootstrap.sh"
+    );
+
 function leer(ruta) {
 
     return fs.readFileSync(
@@ -99,7 +106,7 @@ test(
 
         assert.match(
             unidad,
-            /ExecStart=@NODE_BIN@ @INSTALL_DIR@\/src\/index\.js/
+            /ExecStart=@NODE_BIN@ --max-old-space-size=192 @INSTALL_DIR@\/src\/index\.js/
         );
 
         assert.match(
@@ -208,7 +215,7 @@ test(
 );
 
 test(
-    "el instalador comprueba Node 18 y protege las credenciales",
+    "el instalador instala Node si falta y protege las credenciales",
     () => {
 
         const instalador =
@@ -216,7 +223,17 @@ test(
 
         assert.match(
             instalador,
-            /NODE_MAJOR < 18/
+            /NODE_MIN_MAJOR=18/
+        );
+
+        assert.match(
+            instalador,
+            /instalar_node/
+        );
+
+        assert.match(
+            instalador,
+            /--no-node-install/
         );
 
         assert.match(
@@ -237,6 +254,56 @@ test(
         assert.match(
             instalador,
             /SERVERHUB_CREDENTIALS_PATH/
+        );
+
+        assert.match(
+            instalador,
+            /--api-fallback-url/
+        );
+
+        assert.match(
+            instalador,
+            /apiFallbackUrls/
+        );
+
+    }
+);
+
+test(
+    "el instalador para el servicio antes de copiar y lo reinicia",
+    () => {
+
+        const instalador =
+            leer(RUTA_INSTALADOR);
+
+        assert.match(
+            instalador,
+            /ESTABA_ACTIVO=0/
+        );
+
+        assert.match(
+            instalador,
+            /systemctl is-active "\$SERVICE_NAME"/
+        );
+
+        assert.match(
+            instalador,
+            /ESTADO_SERVICIO=/
+        );
+
+        assert.match(
+            instalador,
+            /== "activating"/
+        );
+
+        assert.match(
+            instalador,
+            /systemctl stop "\$SERVICE_NAME"/
+        );
+
+        assert.match(
+            instalador,
+            /systemctl restart "\$SERVICE_NAME"/
         );
 
     }
@@ -280,6 +347,105 @@ test(
         assert.match(
             atributos,
             /^\*\.sh text eol=lf$/m
+        );
+
+    }
+);
+
+test(
+    "el instalador de un solo comando verifica el paquete antes de usarlo",
+    () => {
+
+        const script =
+            leer(RUTA_BOOTSTRAP);
+
+        assert.match(
+            script,
+            /api\/agent\/bootstrap/
+        );
+
+        assert.match(
+            script,
+            /api\/agent\/releases\//
+        );
+
+        assert.match(
+            script,
+            /sha256sum/
+        );
+
+        assert.match(
+            script,
+            /--no-same-owner/
+        );
+
+        /**
+         * El nombre del paquete se valida con un patron antes
+         * de construir la URL de descarga.
+         */
+        assert.match(
+            script,
+            /\^serverhub-agent-\[0-9\]\+/
+        );
+
+        assert.match(
+            script,
+            /--no-node-install/
+        );
+
+        assert.match(
+            script,
+            /--api-fallback-url/
+        );
+
+    }
+);
+
+test(
+    "el instalador de un solo comando usa LF y bash",
+    () => {
+
+        const script =
+            leer(RUTA_BOOTSTRAP);
+
+        assert.equal(
+            script.includes("\r\n"),
+            false,
+            "un script bash con CRLF falla al ejecutarse"
+        );
+
+        assert.ok(
+            script.startsWith(
+                "#!/usr/bin/env bash\n"
+            )
+        );
+
+    }
+);
+
+test(
+    "el instalador de un solo comando tiene sintaxis bash valida",
+    {
+        skip:
+            !BASH_DISPONIBLE
+    },
+    () => {
+
+        const resultado =
+            spawnSync(
+                BASH_DISPONIBLE,
+                ["-n"],
+                {
+                    input: leer(RUTA_BOOTSTRAP),
+                    encoding: "utf8",
+                    cwd: os.tmpdir()
+                }
+            );
+
+        assert.equal(
+            resultado.status,
+            0,
+            resultado.stderr
         );
 
     }

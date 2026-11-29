@@ -10,7 +10,7 @@ const installConfig = path.join(installDir, "src", "config");
 fs.mkdirSync(installConfig, { recursive: true });
 fs.writeFileSync(
   path.join(installConfig, "config.json"),
-  JSON.stringify({ apiUrl: "https://ejemplo.test", version: "1.0.0" }, null, 4) + "\n"
+  JSON.stringify({ apiUrl: "https://ejemplo.test", apiFallbackUrls: ["https://respaldo.test"], version: "1.0.0" }, null, 4) + "\n"
 );
 
 process.env.SERVERHUB_INSTALL_DIR = installDir;
@@ -100,6 +100,7 @@ test("mezclarConfiguracion conserva apiUrl y cambia version", () => {
   );
 
   assert.strictEqual(resultado.apiUrl, "https://ejemplo.test");
+  assert.deepStrictEqual(resultado.apiFallbackUrls, ["https://respaldo.test"]);
   assert.strictEqual(resultado.version, "1.0.1");
 
   fs.rmSync(staging, { recursive: true, force: true });

@@ -38,6 +38,12 @@ const {
     "./jobs/agent-update.job"
 );
 
+const {
+    startPreparationCleanupJob
+} = require(
+    "./jobs/preparation-cleanup.job"
+);
+
 async function startServer() {
     try {
         // Verificar conexión con PostgreSQL
@@ -50,6 +56,7 @@ async function startServer() {
         startMetricAlertsJob();
         startNotificationsJob();
         startAgentUpdateJob();
+        startPreparationCleanupJob();
 
         // Iniciar servidor Express
         app.listen(PORT, () => {

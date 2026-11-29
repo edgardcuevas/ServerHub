@@ -76,6 +76,20 @@ const {
     "../controllers/agent-update.controller"
 );
 
+const {
+    listEvents
+} = require(
+    "../controllers/command-event.controller"
+);
+
+const {
+    getPreparation,
+    startPreparation,
+    retryPreparationStep
+} = require(
+    "../controllers/server-preparation.controller"
+);
+
 /**
  * Valida los parametros de ruta enteros en TODO este router,
  * con una sola linea en vez de repetirlo en cada una de las
@@ -132,6 +146,27 @@ router.post(
     authenticate,
     requireAdminSession,
     decommissionAgent
+);
+
+router.get(
+    "/:id/preparation",
+    authenticate,
+    requireAdminSession,
+    getPreparation
+);
+
+router.post(
+    "/:id/preparation",
+    authenticate,
+    requireAdminSession,
+    startPreparation
+);
+
+router.post(
+    "/:id/preparation/steps/:step/retry",
+    authenticate,
+    requireAdminSession,
+    retryPreparationStep
 );
 
 router.get("/:id", authenticate, getServerById);
@@ -250,6 +285,13 @@ router.get(
     authenticate,
     requireAdminSession,
     getCommandStatus
+);
+
+router.get(
+    "/:id/commands/:commandId/events",
+    authenticate,
+    requireAdminSession,
+    listEvents
 );
 
 router.post(

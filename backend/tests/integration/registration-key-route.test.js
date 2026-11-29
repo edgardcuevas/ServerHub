@@ -257,5 +257,35 @@ test(
             "string"
         );
 
+        /**
+         * El comando de un solo comando se arma en el backend:
+         * la UI no debe adivinar la URL publica.
+         */
+        const comando =
+            respuesta.body.install
+                ?.command;
+
+        assert.equal(
+            typeof comando,
+            "string"
+        );
+
+        assert.match(
+            comando,
+            /\/api\/agent\/install\.sh/
+        );
+
+        assert.ok(
+            comando.includes(
+                respuesta.body.key
+                    .registration_key
+            )
+        );
+
+        assert.match(
+            comando,
+            /--api-url https?:\/\//
+        );
+
     }
 );

@@ -15,7 +15,10 @@ Group=@SERVICE_GROUP@
 WorkingDirectory=@INSTALL_DIR@
 Environment=NODE_ENV=production
 Environment=SERVERHUB_CREDENTIALS_PATH=@STATE_DIR@/credentials.json
-ExecStart=@NODE_BIN@ @INSTALL_DIR@/src/index.js
+# El agente es un proceso pequeno y de larga vida. Un limite de
+# heap evita que una fuga ocasional se coma la RAM del servidor
+# sin matar el servicio por OOM.
+ExecStart=@NODE_BIN@ --max-old-space-size=192 @INSTALL_DIR@/src/index.js
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20

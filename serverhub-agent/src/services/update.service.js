@@ -8,7 +8,7 @@ const {
     spawn
 } = require("child_process");
 
-const axios = require("axios");
+const http = require("../utils/http");
 
 const config =
     require("../config/config.json");
@@ -368,6 +368,7 @@ function mezclarConfiguracion(
         const clave of
         [
             "apiUrl",
+            "apiFallbackUrls",
             "agentToken",
             "agentSecret",
             "heartbeatIntervalMs",
@@ -643,20 +644,14 @@ async function descargarPaquete(
 
     }
 
-    const base =
-        String(config.apiUrl)
-            .replace(/\/+$/, "");
-
     const respuesta =
-        await axios.get(
-            `${base}${ruta}`,
+        await http.get(
+            ruta,
             {
                 responseType:
                     "arraybuffer",
                 timeout: 60000,
                 maxContentLength:
-                    MAX_PACKAGE_BYTES,
-                maxBodyLength:
                     MAX_PACKAGE_BYTES
             }
         );

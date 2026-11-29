@@ -1,4 +1,4 @@
-const axios = require("axios");
+const http = require("../utils/http");
 const config = require("../config/config.json");
 const logger = require("../utils/logger");
 const {
@@ -62,8 +62,8 @@ async function enviarHeartbeatCon(
         secret: credentials.agentSecret
     });
 
-    await axios.post(
-        `${config.apiUrl}/api/agent/heartbeat`,
+    await http.post(
+        "/api/agent/heartbeat",
         payload,
         {
             headers: {

@@ -57,6 +57,43 @@ function procesoVivo(pid) {
  * Un lock es obsoleto si no se puede leer o si el PID ya no
  * existe. process.kill(pid, 0) comprueba lo mismo en Windows.
  */
+/**
+ * Un PID puede reutilizarse tras un reinicio: el lock quedaria
+ * apuntando a un proceso cualquiera y el agente no arrancaria
+ * nunca. En Linux se comprueba ademas que el proceso sea el
+ * agente leyendo /proc.
+ */
+function esProcesoDelAgente(pid) {
+
+    if (!fs.existsSync("/proc")) {
+        return true;
+    }
+
+    let contenido;
+
+    try {
+
+        contenido = fs.readFileSync(
+            `/proc/${pid}/cmdline`,
+            "utf8"
+        );
+
+    } catch {
+
+        return false;
+
+    }
+
+    const script =
+        process.argv[1] || "";
+
+    return (
+        contenido.includes("serverhub-agent") ||
+        (script !== "" && contenido.includes(script))
+    );
+
+}
+
 function esLockObsoleto(ruta = RUTA_LOCK) {
 
     if (!fs.existsSync(ruta)) {
@@ -73,7 +110,11 @@ function esLockObsoleto(ruta = RUTA_LOCK) {
         return false;
     }
 
-    return !procesoVivo(pid);
+    if (!procesoVivo(pid)) {
+        return true;
+    }
+
+    return !esProcesoDelAgente(pid);
 
 }
 
@@ -148,6 +189,7 @@ function crearLock(ruta = RUTA_LOCK) {
 module.exports = {
     crearLock,
     esLockObsoleto,
+    esProcesoDelAgente,
     leerPid,
     procesoVivo,
     RUTA_LOCK

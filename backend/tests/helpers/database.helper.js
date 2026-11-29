@@ -112,6 +112,18 @@ const SERVER_LIFECYCLE_EVENTS = [
 ];
 
 /**
+ * Eventos de preparacion. Llevan serverId en details y no tienen
+ * FK, asi que se borran por servidor junto a los del ciclo de vida.
+ */
+const PREPARATION_EVENTS = [
+    "PREPARATION_STARTED",
+    "PREPARATION_RETRIED",
+    "PREPARATION_STEP_FINISHED",
+    "PREPARATION_STEP_TIMEOUT",
+    "PREPARATION_FINISHED"
+];
+
+/**
  * Evento que se identifica por agentId. agent.service
  * .refreshToken lo emite con details { agentId, expiresAt }
  * y sin serverId, de modo que la limpieza por servidor no
@@ -963,6 +975,21 @@ async function cleanupTestData(
                 `,
                 [
                     REGISTRATION_KEY_EVENTS,
+                    serverIds.map(
+                        value =>
+                            String(value)
+                    )
+                ]
+            );
+
+            await client.query(
+                `
+                DELETE FROM audit_logs
+                WHERE event_type = ANY($1::text[])
+                AND details->>'serverId' = ANY($2::text[])
+                `,
+                [
+                    PREPARATION_EVENTS,
                     serverIds.map(
                         value =>
                             String(value)

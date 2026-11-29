@@ -1,4 +1,4 @@
-const axios = require("axios");
+const http = require("../utils/http");
 
 const {
     obtenerInformacionSistema
@@ -20,8 +20,8 @@ async function registerAgent(
             config.version
         );
 
-    const response = await axios.post(
-        `${config.apiUrl}/api/agent/register`,
+    const response = await http.post(
+        "/api/agent/register",
         {
             registrationKey,
             version: config.version,

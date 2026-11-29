@@ -1,6 +1,9 @@
 const registrationKeyService =
     require("../services/registration-key.service");
 
+const agentInstallerService =
+    require("../services/agent-installer.service");
+
 async function createKey(req, res) {
 
     try {
@@ -11,9 +14,21 @@ async function createKey(req, res) {
                 req.body.serverId
             );
 
+        /**
+         * El comando se arma aqui y no en el frontend: la URL
+         * publica puede venir de configuracion o del Host, y el
+         * navegador no debe adivinarla.
+         */
+        const install =
+            agentInstallerService.datosInstalacion(
+                req,
+                key.registration_key
+            );
+
         res.status(201).json({
             success: true,
-            key
+            key,
+            install
         });
 
     } catch (error) {

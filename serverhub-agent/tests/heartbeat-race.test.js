@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const axios = require("axios");
+const http = require("../src/utils/http");
 
 const credentialsPath = path.join(
     fs.mkdtempSync(
@@ -87,7 +87,7 @@ test("un 401 con el token viejo reintenta si el refresh ya rotó el token", asyn
 
     let llamadas = 0;
 
-    t.mock.method(axios, "post", async (url, body, options) => {
+    t.mock.method(http, "post", async (url, body, options) => {
 
         llamadas += 1;
 
@@ -122,7 +122,7 @@ test("un 401 con el token actual da de baja al agente", async (t) => {
 
     let llamadas = 0;
 
-    t.mock.method(axios, "post", async () => {
+    t.mock.method(http, "post", async () => {
 
         llamadas += 1;
         throw error401();
@@ -140,7 +140,7 @@ test("un error de red no da de baja al agente", async (t) => {
 
     let llamadas = 0;
 
-    t.mock.method(axios, "post", async () => {
+    t.mock.method(http, "post", async () => {
 
         llamadas += 1;
         throw errorDeRed();
@@ -164,7 +164,7 @@ test("espera la renovación en curso y reintenta con el token nuevo", async (t) 
             resolverRefresh = resolve;
         });
 
-    t.mock.method(axios, "post", async (url) => {
+    t.mock.method(http, "post", async (url) => {
 
         if (url.endsWith("/refresh-token")) {
             return refreshPendiente;
@@ -212,7 +212,7 @@ test("una renovación fallida por red no da de baja al agente", async (t) => {
             resolverRefresh = reject;
         });
 
-    t.mock.method(axios, "post", async (url) => {
+    t.mock.method(http, "post", async (url) => {
 
         if (url.endsWith("/refresh-token")) {
             return refreshPendiente;
@@ -244,7 +244,7 @@ test("una renovación rechazada con 401 sí da de baja al agente", async (t) => 
 
     let llamadasHeartbeat = 0;
 
-    t.mock.method(axios, "post", async (url) => {
+    t.mock.method(http, "post", async (url) => {
 
         if (url.endsWith("/refresh-token")) {
             throw error401();
@@ -270,7 +270,7 @@ test("dos renovaciones concurrentes comparten una sola petición", async (t) => 
 
     let llamadas = 0;
 
-    t.mock.method(axios, "post", async () => {
+    t.mock.method(http, "post", async () => {
 
         llamadas += 1;
 

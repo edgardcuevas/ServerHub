@@ -458,6 +458,23 @@ async function main() {
             }
         );
 
+        /**
+         * El backend sirve este script como /api/agent/install.sh.
+         * Se copia junto a los paquetes para que el backend no
+         * dependa del arbol de codigo del agente.
+         */
+        fs.copyFileSync(
+            path.join(
+                RAIZ_AGENTE,
+                "scripts",
+                "bootstrap.sh"
+            ),
+            path.join(
+                outDir,
+                "install.sh"
+            )
+        );
+
         console.log(
             `Publicado ${nombre}`
         );

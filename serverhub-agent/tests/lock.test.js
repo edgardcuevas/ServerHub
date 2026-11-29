@@ -20,8 +20,13 @@ const path =
     require("node:path");
 
 const {
+    spawn
+} = require("node:child_process");
+
+const {
     crearLock,
     esLockObsoleto,
+    esProcesoDelAgente,
     leerPid,
     procesoVivo
 } = require(
@@ -155,6 +160,70 @@ test(
             esLockObsoleto(ruta),
             false
         );
+
+    }
+);
+
+test(
+    "un PID reutilizado por otro proceso no bloquea el arranque",
+    {
+        skip:
+            process.platform !== "linux"
+    },
+    async () => {
+
+        /**
+         * Tras un reinicio el PID del lock puede pertenecer a
+         * cualquier proceso. En Linux se comprueba /proc antes de
+         * decidir que el agente sigue vivo.
+         */
+        const hijo = spawn(
+            process.execPath,
+            [
+                "-e",
+                "setTimeout(() => {}, 60000)"
+            ],
+            {
+                stdio: "ignore"
+            }
+        );
+
+        try {
+
+            await new Promise((resolve, reject) => {
+
+                hijo.once("spawn", resolve);
+                hijo.once("error", reject);
+
+            });
+
+            assert.equal(
+                procesoVivo(hijo.pid),
+                true
+            );
+
+            assert.equal(
+                esProcesoDelAgente(hijo.pid),
+                false
+            );
+
+            const ruta = crearRuta();
+
+            fs.writeFileSync(
+                ruta,
+                hijo.pid.toString()
+            );
+
+            assert.equal(
+                esLockObsoleto(ruta),
+                true
+            );
+
+        } finally {
+
+            hijo.kill();
+
+        }
 
     }
 );

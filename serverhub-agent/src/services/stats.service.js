@@ -1,5 +1,5 @@
-const axios = require("axios");
-const si = require("systeminformation");
+const http = require("../utils/http");
+const si = require("../utils/si");
 
 const config = require("../config/config.json");
 const logger = require("../utils/logger");
@@ -25,11 +25,11 @@ const {
 
 async function obtenerMetricas() {
 
-    const cargaCpu = await si.currentLoad();
+    const cargaCpu = await si().currentLoad();
 
-    const memoria = await si.mem();
+    const memoria = await si().mem();
 
-    const discos = await si.fsSize();
+    const discos = await si().fsSize();
 
     const cpu = Number(
         cargaCpu.currentLoad.toFixed(2)
@@ -75,8 +75,8 @@ const firma = generarFirmaPeticion({
     secret: credentials.agentSecret
 });
 
-await axios.post(
-    `${config.apiUrl}/api/agent/stats`,
+await http.post(
+    "/api/agent/stats",
     payload,
     {
         headers: {

@@ -192,6 +192,26 @@ const AGENT_UPDATE_TIMEOUT_MS =
     );
 
 /**
+ * Una preparacion puede tardar en actualizar paquetes. Pasado este
+ * plazo sin respuesta, el job de limpieza marca el paso FAILED y
+ * libera el reintento.
+ */
+const PREPARATION_STEP_TIMEOUT_MS =
+    positiveIntFromEnv(
+        process.env.PREPARATION_STEP_TIMEOUT_MS,
+        30 * 60 * 1000
+    );
+
+/**
+ * La receta usa adaptadores que no existen en versiones anteriores
+ * del agente. El gate evita encolar un comando que acabaria en
+ * "Comando no soportado".
+ */
+const AGENT_MIN_VERSION =
+    process.env.AGENT_MIN_VERSION ||
+    "1.1.0";
+
+/**
  * El script de publicacion deja los paquetes y el manifiesto
  * aqui. Se puede mover con AGENT_RELEASES_DIR para servir los
  * paquetes desde otro volumen.
@@ -207,6 +227,31 @@ const AGENT_RELEASES_DIR =
             "..",
             "releases"
         );
+
+/**
+ * Instalador de un solo comando. El script de publicacion lo
+ * copia junto a los paquetes, asi que el backend no depende
+ * del arbol de codigo del agente.
+ */
+const AGENT_INSTALLER_PATH =
+    process.env.AGENT_INSTALLER_PATH
+        ? path.resolve(
+            process.env.AGENT_INSTALLER_PATH
+        )
+        : path.join(
+            AGENT_RELEASES_DIR,
+            "install.sh"
+        );
+
+/**
+ * URL publica con la que los agentes hablaran con el backend.
+ * Si esta vacia se usa el Host de la peticion: en pruebas sirve
+ * una IP y en produccion un dominio, sin cambiar codigo.
+ */
+const PUBLIC_BASE_URL =
+    (process.env.PUBLIC_BASE_URL || "")
+        .trim()
+        .replace(/\/+$/, "");
 
 /**
  * Numero entero positivo desde el entorno, o el valor por
@@ -288,6 +333,14 @@ module.exports = {
     AGENT_UPDATE_TIMEOUT_MS,
 
     AGENT_RELEASES_DIR,
+
+    AGENT_INSTALLER_PATH,
+
+    PUBLIC_BASE_URL,
+
+    PREPARATION_STEP_TIMEOUT_MS,
+
+    AGENT_MIN_VERSION,
 
     /**
      * SMTP para el canal de email. Si falta SMTP_HOST el canal

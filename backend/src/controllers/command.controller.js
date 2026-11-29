@@ -26,6 +26,11 @@ const agentUpdateService =
         "../services/agent-update.service"
     );
 
+const serverPreparationService =
+    require(
+        "../services/server-preparation.service"
+    );
+
 async function getPendingCommand(
     req,
     res
@@ -82,6 +87,19 @@ async function completeCommand(
                     command.id,
                     command.result,
                     command.status
+                );
+
+        }
+
+        if (
+            command &&
+            command.command_type ===
+                "PREPARE_SERVER"
+        ) {
+
+            await serverPreparationService
+                .handleCommandCompletion(
+                    command
                 );
 
         }

@@ -15,6 +15,8 @@ import ServiceManager from "../components/servers/ServiceManager";
 import ProcessManager from "../components/servers/ProcessManager";
 import SystemActions from "../components/servers/SystemActions";
 import TechnologyPanel from "../components/servers/TechnologyPanel";
+import ServerPreparationPanel from "../components/servers/ServerPreparationPanel";
+import AgentInstallPanel from "../components/servers/AgentInstallPanel";
 
 function formatearRestante(ms) {
   const totalSegundos = Math.max(0, Math.floor(ms / 1000));
@@ -25,6 +27,8 @@ function formatearRestante(ms) {
 
 const TABS = [
   { id: "sistema", label: "Sistema" },
+  { id: "instalacion", label: "Instalación" },
+  { id: "preparacion", label: "Preparación" },
   { id: "servicios", label: "Servicios" },
   { id: "procesos", label: "Procesos" },
   { id: "archivos", label: "Archivos" },
@@ -144,6 +148,10 @@ function ServerAdmin() {
                 <div className="admin-panel__content">
           <div key={activeTab} className="admin-panel__pane">
             {activeTab === "sistema" && <SystemActions serverId={id} adminToken={session.token} />}
+            {activeTab === "instalacion" && <AgentInstallPanel serverId={id} />}
+            {activeTab === "preparacion" && (
+              <ServerPreparationPanel serverId={id} adminToken={session.token} />
+            )}
             {activeTab === "servicios" && <ServiceManager serverId={id} adminToken={session.token} />}
             {activeTab === "procesos" && <ProcessManager serverId={id} adminToken={session.token} />}
             {activeTab === "archivos" && <FileManager serverId={id} adminToken={session.token} />}

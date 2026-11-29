@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const axios = require("axios");
+const http = require("../src/utils/http");
 
 const decommission =
     require("../src/services/decommission.service");
@@ -69,7 +69,7 @@ test("reporta DECOMMISSION como COMPLETED antes de darse de baja", async (t) => 
 
     let payload;
 
-    t.mock.method(axios, "post", async (url, body) => {
+    t.mock.method(http, "post", async (url, body) => {
 
         payload = body;
 
@@ -102,7 +102,7 @@ test("reporta DECOMMISSION como COMPLETED antes de darse de baja", async (t) => 
 
 test("se da de baja aunque falle el reporte del comando", async (t) => {
 
-    t.mock.method(axios, "post", async () => {
+    t.mock.method(http, "post", async () => {
 
         throw new Error("sin red");
 
@@ -126,7 +126,7 @@ test("se da de baja aunque falle el reporte del comando", async (t) => {
 
 test("un comando normal no da de baja al agente", async (t) => {
 
-    t.mock.method(axios, "post", async () => ({
+    t.mock.method(http, "post", async () => ({
         data: {
             success: true
         }
