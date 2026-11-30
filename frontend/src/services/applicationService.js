@@ -98,6 +98,29 @@ export function createApplicationZipUpload(
   );
 }
 
+export function setApplicationDomain(
+  adminToken,
+  serverId,
+  applicationId,
+  domain
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps/${applicationId}/domain`,
+    {
+      method: "PUT",
+      headers:
+        adminHeaders(
+          adminToken,
+          true
+        ),
+      body:
+        JSON.stringify({
+          domain
+        })
+    }
+  );
+}
+
 export function getApplicationDeployments(
   adminToken,
   serverId,

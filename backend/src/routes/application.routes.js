@@ -59,6 +59,20 @@ router.post(
     createZipUpload
 );
 
+router.put(
+    "/:applicationId/domain",
+    authenticate,
+    requireAdminSession,
+    setApplicationDomain
+);
+
+router.put(
+    "/:applicationId/domain",
+    authenticate,
+    requireAdminSession,
+    setApplicationDomain
+);
+
 router.post(
     "/:applicationId/actions/:action",
     authenticate,

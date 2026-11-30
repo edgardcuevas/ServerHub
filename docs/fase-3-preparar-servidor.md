@@ -143,7 +143,7 @@ rutas. La clave privada permanece en el servidor y se elimina al borrar la
 aplicación; el panel solo recibe y muestra la clave pública para registrarla
 en GitHub. Los builds transmiten eventos de progreso y pueden esperar a que el
 healthcheck del nuevo contenedor esté saludable antes de sustituir el activo.
-Compose, plantillas sin `Dockerfile` y dominio/TLS quedan pendientes.
+Compose y plantillas sin `Dockerfile` quedan pendientes. El enrutado por dominio con Caddy y TLS automático ya está disponible.
 
 El corazón del PaaS. Entidad nueva: **aplicación**, no contenedor suelto.
 

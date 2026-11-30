@@ -107,8 +107,8 @@ sin shell y limitado al protocolo requerido; el checkout temporal se elimina
 al terminar. Las líneas de build y de `docker logs` se consultan mediante el
 canal de eventos cada dos segundos.
 
-Compose, generación de plantillas y enrutamiento de dominios/TLS todavía no
-están habilitados. La migración
+Compose y generación de plantillas todavía no están habilitados. El
+enrutado de dominios con Caddy y TLS automático ya está disponible. La migración
 `20261128_phase4_applications.sql` debe aplicarse manualmente antes de usar
 estas rutas.
 

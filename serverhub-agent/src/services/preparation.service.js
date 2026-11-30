@@ -50,11 +50,17 @@ const PASOS = Object.freeze([
     "deploy-user"
 ]);
 
-const RED_EDGE = "serverhub-edge";
-const CONTENEDOR_CADDY = "serverhub-caddy";
+const {
+    RED_EDGE,
+    CONTENEDOR_CADDY,
+    RUTA_CADDY,
+    IMAGEN_CADDY,
+    CONTENIDO_CADDYFILE
+} = require(
+    "../config/edge"
+);
+
 const RUTA_BASE = "/opt/serverhub";
-const RUTA_CADDY = "/opt/serverhub/caddy";
-const IMAGEN_CADDY = "caddy:2-alpine";
 const USUARIO_DESPLIEGUE = "deploy";
 
 const RAM_MINIMA_BYTES =
@@ -70,15 +76,6 @@ const PUERTOS_WEB = [80, 443];
 
 const NOMBRES_PROCESO_PERMITIDOS =
     /caddy|docker-proxy|serverhub/i;
-
-const CONTENIDO_CADDYFILE =
-    `:80 {\n` +
-    `    respond "ServerHub edge listo" 200\n` +
-    `}\n\n` +
-    `https://localhost {\n` +
-    `    tls internal\n` +
-    `    respond "ServerHub edge listo" 200\n` +
-    `}\n`;
 
 function errorPreparacion(
     code,

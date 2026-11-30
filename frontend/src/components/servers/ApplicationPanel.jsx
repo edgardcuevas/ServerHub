@@ -7,6 +7,7 @@ import {
   applicationAction,
   createApplication,
   createApplicationZipUpload,
+  setApplicationDomain,
   deployApplication,
   getApplicationCommandState,
   getApplications,
@@ -85,6 +86,8 @@ function ApplicationPanel({
     useState(null);
   const [zipUploadMessage, setZipUploadMessage] =
     useState("");
+  const [domainEditor, setDomainEditor] =
+    useState(null);
   const [logs, setLogs] =
     useState([]);
   const zipUploadInput =
@@ -98,6 +101,7 @@ function ApplicationPanel({
       source: "",
       branch: "",
       internalPort: "",
+      domain: "",
       memoryLimit: "",
       healthcheck: ""
     });
@@ -410,6 +414,9 @@ function ApplicationPanel({
                     form.internalPort
                   )
                 : null,
+            domain:
+              form.domain?.trim() ||
+                null,
             memoryLimit:
               form.memoryLimit ||
               null,
@@ -429,6 +436,7 @@ function ApplicationPanel({
         source: "",
         branch: "",
         internalPort: "",
+        domain: "",
         memoryLimit: "",
         healthcheck: ""
       });
@@ -698,6 +706,24 @@ function ApplicationPanel({
             />
           </label>
           <label>
+            Dominio (opcional)
+            <input
+              type="text"
+              value={form.domain}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  domain:
+                    event.target.value
+                })
+              }
+              placeholder="app.ejemplo.com"
+            />
+            <small>
+              Debe apuntar a la IP del servidor antes de desplegar.
+            </small>
+          </label>
+          <label>
             Límite RAM
             <input
               value={
@@ -796,7 +822,26 @@ function ApplicationPanel({
                       : "ZIP cargado"
                     : application.source}
                 </code>
+                {application.domain && (
+                  <div className="app-card__domain">
+                    <a href={"https://" + application.domain} target="_blank" rel="noreferrer">{application.domain}</a>
+                    <span>{application.tls_status || "PENDING"}</span>
+                  </div>
+                )}
                 <div className="app-card__actions">
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      setDomainEditor({
+                        application,
+                        value:
+                          application.domain || ""
+                      })
+                    }
+                    disabled={working}
+                  >
+                    Dominio
+                  </Button>
                   <Button
                     onClick={() =>
                       deploy(
@@ -981,6 +1026,61 @@ function ApplicationPanel({
             )
           }
         />
+      )}
+      {domainEditor && (
+        <div className="app-domain-editor">
+          <h4>Dominio de {domainEditor.application.name}</h4>
+          <input
+            type="text"
+            value={domainEditor.value}
+            onChange={(event) =>
+              setDomainEditor({
+                ...domainEditor,
+                value: event.target.value
+              })
+            }
+            placeholder="app.ejemplo.com"
+          />
+          <div className="app-domain-editor__actions">
+            <Button
+              onClick={async () => {
+                setWorking(true);
+                try {
+                  await setApplicationDomain(
+                    adminToken,
+                    serverId,
+                    domainEditor.application.id,
+                    domainEditor.value.trim() ||
+                      null
+                  );
+                  setDomainEditor(null);
+                  await load();
+                  showToast("Dominio actualizado");
+                } catch (failure) {
+                  showToast(
+                    failure.message ||
+                      "No se pudo actualizar el dominio",
+                    "danger"
+                  );
+                } finally {
+                  setWorking(false);
+                }
+              }}
+              disabled={working}
+            >
+              Guardar
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setDomainEditor(null)
+              }
+              disabled={working}
+            >
+              Cancelar
+            </Button>
+          </div>
+        </div>
       )}
       <input
         ref={zipUploadInput}

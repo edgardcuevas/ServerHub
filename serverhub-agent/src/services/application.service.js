@@ -31,6 +31,10 @@ const {
 } = require(
     "./zip-extract.service"
 );
+const caddy =
+    require(
+        "./caddy.service"
+    );
 
 const APP_DEPLOY_KEY_DIR =
     path.join(
@@ -531,6 +535,64 @@ async function deployImage(
         ["rename", temporary, name]
     );
 
+    const applyRoute =
+        dependencies.applyRoute ||
+        caddy.applyRoute;
+    let route = null;
+
+    if (
+        payload.domain &&
+        payload.internalPort
+    ) {
+        try {
+            route = await applyRoute(
+                {
+                    applicationId:
+                        payload.applicationId,
+                    domain:
+                        payload.domain,
+                    containerName: name,
+                    internalPort:
+                        payload.internalPort,
+                    previousContainerName:
+                        hadCurrent
+                            ? previous
+                            : null
+                },
+                dependencies.caddyDependencies ||
+                    dependencies
+            );
+        } catch (error) {
+            try {
+                await runDocker(
+                    ["rename", name, temporary]
+                );
+            } catch (revertError) {
+                // Ignorar.
+            }
+
+            if (hadCurrent) {
+                try {
+                    await runDocker(
+                        ["rename", previous, name]
+                    );
+                } catch (revertError) {
+                    // Ignorar.
+                }
+            }
+
+            try {
+                await runDocker(
+                    ["rm", "-f", temporary]
+                );
+            } catch (cleanupError) {
+                // Ignorar.
+            }
+
+            throw error;
+        }
+    }
+
     return {
         log:
             `Imagen desplegada: ${image}`,
@@ -539,7 +601,8 @@ async function deployImage(
         previousContainerName:
             hadCurrent
                 ? previous
-                : null
+                : null,
+        route
     };
 }
 
@@ -941,10 +1004,20 @@ async function deployApplication(
 async function runContainerCommand(
     payload,
     commandType,
-    reportEvent
+    reportEvent,
+    dependencies = {}
 ) {
     const name =
         payload.containerName;
+    const applyRoute =
+        dependencies.applyRoute ||
+        caddy.applyRoute;
+    const removeRoute =
+        dependencies.removeRoute ||
+        caddy.removeRoute;
+    const caddyDependencies =
+        dependencies.caddyDependencies ||
+        dependencies;
 
     if (
         commandType ===
@@ -986,6 +1059,19 @@ async function runContainerCommand(
         commandType ===
             "APP_REMOVE"
     ) {
+        if (payload.domain) {
+            try {
+                await removeRoute(
+                    payload.applicationId,
+                    caddyDependencies
+                );
+            } catch (error) {
+                throw new Error(
+                    `No se pudo limpiar la ruta de Caddy: ${error.message}`
+                );
+            }
+        }
+
         await docker(
             ["rm", "-f", name],
             reportEvent
@@ -1033,6 +1119,30 @@ async function runContainerCommand(
             );
         }
 
+        if (payload.domain) {
+            try {
+                await applyRoute(
+                    {
+                        applicationId:
+                            payload.applicationId,
+                        domain:
+                            payload.domain,
+                        containerName:
+                            previous,
+                        internalPort:
+                            payload.internalPort,
+                        previousContainerName:
+                            null
+                    },
+                    caddyDependencies
+                );
+            } catch (error) {
+                throw new Error(
+                    `No se pudo restaurar la ruta de Caddy: ${error.message}`
+                );
+            }
+        }
+
         if (
             await dockerExists(name)
         ) {
@@ -1061,6 +1171,35 @@ async function runContainerCommand(
         [dockerAction, name],
         reportEvent
     );
+
+    if (
+        ["APP_START", "APP_RESTART"].includes(
+            commandType
+        ) &&
+        payload.domain
+    ) {
+        try {
+            await applyRoute(
+                {
+                    applicationId:
+                        payload.applicationId,
+                    domain:
+                        payload.domain,
+                    containerName: name,
+                    internalPort:
+                        payload.internalPort,
+                    previousContainerName:
+                        payload
+                            .previousContainerName
+                },
+                caddyDependencies
+            );
+        } catch (error) {
+            throw new Error(
+                `No se pudo actualizar la ruta de Caddy: ${error.message}`
+            );
+        }
+    }
 
     return {
         log:

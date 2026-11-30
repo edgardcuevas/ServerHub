@@ -41,6 +41,11 @@ const {
 } = require(
     "./services/command-poll.service"
 );
+const {
+    startCaddyReconciliation
+} = require(
+    "./services/caddy.service"
+);
 
 function enmascararToken(token) {
 
@@ -122,6 +127,8 @@ async function iniciarAgente() {
             iniciarHeartbeat();
             iniciarPollingComandos();
 
+            startCaddyReconciliation();
+
             logger.info(
                 `✅ Heartbeat iniciado (${config.heartbeatIntervalMs} ms)`
             );
@@ -192,6 +199,7 @@ async function iniciarAgente() {
 
         iniciarHeartbeat();
         iniciarPollingComandos();
+        startCaddyReconciliation();
 
         logger.info(
             `✅ Heartbeat iniciado (${config.heartbeatIntervalMs} ms)`

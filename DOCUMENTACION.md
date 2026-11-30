@@ -603,8 +603,7 @@ clave privada permanece en el agente y se borra al eliminar la aplicación.
 El agente construye la imagen y reporta el progreso por eventos.
 Para habilitar la función, aplica manualmente
 `backend/migrations/20261128_phase4_applications.sql` antes de iniciar el
-backend. Compose, plantillas automáticas y dominios/TLS aún no están
-disponibles.
+backend. Compose y plantillas automáticas aún no están disponibles.
 
 ## 11. Interfaz frontend
 

@@ -5,6 +5,40 @@ const bcrypt = require("bcrypt");
 const {
     createAuditLog
 } = require("./audit.service");
+const {
+    normalizeIpAddress
+} = require("../utils/ip.util");
+
+/**
+ * La IP publica es opcional. Si se envia, debe ser una IP valida.
+ * Se usa para validar el DNS cuando el agente esta detras de NAT
+ * o el VPS tiene varias direcciones.
+ */
+function parsePublicIp(value) {
+
+    if (value === undefined || value === null || value === "") {
+
+        return null;
+
+    }
+
+    const publicIp = normalizeIpAddress(value);
+
+    if (!publicIp) {
+
+        const error = new Error(
+            "La IP publica no es valida"
+        );
+
+        error.statusCode = 400;
+
+        throw error;
+
+    }
+
+    return publicIp;
+
+}
 
 /**
  * Valida un umbral. Devuelve null cuando no se envia, para que
@@ -51,6 +85,7 @@ async function createServer(userId, data) {
     const cpuThreshold = parseThreshold(data.cpuThreshold) ?? 90;
     const ramThreshold = parseThreshold(data.ramThreshold) ?? 90;
     const diskThreshold = parseThreshold(data.diskThreshold) ?? 90;
+    const publicIp = parsePublicIp(data.publicIp);
 
     if (!name) {
         throw new Error(
@@ -80,9 +115,10 @@ async function createServer(userId, data) {
             admin_password_hash,
             cpu_threshold,
             ram_threshold,
-            disk_threshold
+            disk_threshold,
+            public_ip
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING *
         `,
         [
@@ -92,7 +128,8 @@ async function createServer(userId, data) {
             passwordHash,
             cpuThreshold,
             ramThreshold,
-            diskThreshold
+            diskThreshold,
+            publicIp
         ]
     );
 
@@ -190,6 +227,7 @@ async function getServers(
             s.cpu_threshold,
             s.ram_threshold,
             s.disk_threshold,
+            s.public_ip,
             a.last_seen,
             EXISTS (
                 SELECT 1
@@ -265,6 +303,7 @@ async function getServerById(
             cpu_threshold,
             ram_threshold,
             disk_threshold,
+            public_ip,
             created_at,
             updated_at
         FROM servers
@@ -289,6 +328,7 @@ async function updateServer(userId, serverId, data) {
     const cpuThreshold = parseThreshold(data.cpuThreshold);
     const ramThreshold = parseThreshold(data.ramThreshold);
     const diskThreshold = parseThreshold(data.diskThreshold);
+    const publicIp = parsePublicIp(data.publicIp);
 
     const result = await pool.query(
         `
@@ -300,9 +340,10 @@ async function updateServer(userId, serverId, data) {
             cpu_threshold = COALESCE($4, cpu_threshold),
             ram_threshold = COALESCE($5, ram_threshold),
             disk_threshold = COALESCE($6, disk_threshold),
+            public_ip = COALESCE($7, public_ip),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $7
-        AND user_id = $8
+        WHERE id = $8
+        AND user_id = $9
         RETURNING *
         `,
         [
@@ -312,6 +353,7 @@ async function updateServer(userId, serverId, data) {
             cpuThreshold,
             ramThreshold,
             diskThreshold,
+            publicIp,
             serverId,
             userId
         ]

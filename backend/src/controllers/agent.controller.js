@@ -30,7 +30,8 @@ async function heartbeat(req, res) {
     try {
 
         await agentService.heartbeat(
-            req.agent.agent_token
+            req.agent.agent_token,
+            req.ip
         );
 
         res.json({

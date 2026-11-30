@@ -4,6 +4,9 @@ const pool = require("../config/db");
 const {
     createAuditLog
 } = require("./audit.service");
+const {
+    normalizeIpAddress
+} = require("../utils/ip.util");
 
 /**
  * Codigo SQLSTATE de violacion de unicidad.
@@ -257,19 +260,28 @@ function normalizeRegistrationError(error) {
 
 }
 
-async function heartbeat(agentToken) {
+async function heartbeat(
+    agentToken,
+    clientIp = null
+) {
 
     /**
      * El heartbeat es la única señal fiable de que el agente
      * está vivo. Se actualiza `servers.status` en la misma
      * sentencia para que la columna no se quede en `offline`
      * mientras `connectionStatus` ya dice `online`.
+     *
+     * `last_seen_ip` guarda la IP con la que el agente llega
+     * al panel. Sirve para comprobar que el DNS de una app
+     * apunta a este servidor antes de pedir un certificado.
      */
     const result = await pool.query(
         `
         WITH updated_agent AS (
             UPDATE agents
-            SET last_seen = CURRENT_TIMESTAMP
+            SET last_seen = CURRENT_TIMESTAMP,
+                last_seen_ip =
+                    COALESCE($2, last_seen_ip)
             WHERE agent_token = $1
             RETURNING *
         ),
@@ -285,7 +297,10 @@ async function heartbeat(agentToken) {
         SELECT *
         FROM updated_agent
         `,
-        [agentToken]
+        [
+            agentToken,
+            normalizeIpAddress(clientIp)
+        ]
     );
 
     const agent = result.rows[0];

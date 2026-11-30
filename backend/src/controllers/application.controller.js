@@ -96,6 +96,28 @@ async function createZipUpload(req, res) {
     }
 }
 
+async function setApplicationDomain(req, res) {
+    try {
+        const result =
+            await applicationService
+                .setApplicationDomain(
+                    req.user.id,
+                    req.params.id,
+                    req.params.applicationId,
+                    req.body?.domain
+                );
+        return res.json({
+            success: true,
+            ...result
+        });
+    } catch (error) {
+        return responderError(
+            res,
+            error
+        );
+    }
+}
+
 async function applicationAction(req, res) {
     const action =
         req.params.action
@@ -170,6 +192,7 @@ module.exports = {
     createApplication,
     deployApplication,
     createZipUpload,
+    setApplicationDomain,
     applicationAction,
     getDeployments
 };

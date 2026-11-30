@@ -24,6 +24,21 @@ const {
 } = require(
     "../utils/application-source.util"
 );
+const {
+    normalizeApplicationDomain
+} = require(
+    "../utils/application-domain.util"
+);
+const {
+    normalizeIpAddress
+} = require(
+    "../utils/ip.util"
+);
+const {
+    verifyDomainPointsTo
+} = require(
+    "./dns-verification.service"
+);
 
 const ONLINE_WINDOW_MS =
     2 * 60 * 1000;
@@ -39,7 +54,8 @@ async function getOwnedAgent(userId, serverId) {
     const result =
         await pool.query(
             `
-            SELECT a.id, a.version, a.last_seen
+            SELECT a.id, a.version, a.last_seen,
+                   a.last_seen_ip, s.public_ip
             FROM agents a
             INNER JOIN servers s ON s.id = a.server_id
             WHERE s.id = $1
@@ -70,6 +86,143 @@ async function getOwnedAgent(userId, serverId) {
     }
 
     return agent;
+}
+
+function getExpectedIps(agent) {
+    const publicIp =
+        normalizeIpAddress(
+            agent.public_ip
+        );
+
+    if (publicIp) {
+        return [publicIp];
+    }
+
+    const lastSeenIp =
+        normalizeIpAddress(
+            agent.last_seen_ip
+        );
+
+    return lastSeenIp ? [lastSeenIp] : [];
+}
+
+function parseApplicationDomain(value) {
+    if (
+        value === undefined ||
+        value === null ||
+        value === ""
+    ) {
+        return null;
+    }
+
+    const domain =
+        normalizeApplicationDomain(value);
+
+    if (!domain) {
+        throw httpError(
+            400,
+            "El dominio no es válido. Usa un nombre como app.ejemplo.com, sin esquema, ruta ni puerto"
+        );
+    }
+
+    return domain;
+}
+
+function dnsErrorMessage(
+    domain,
+    verification,
+    expectedIps
+) {
+    const expected =
+        verification.expected.join(", ") ||
+        expectedIps.join(", ");
+    const resolved =
+        verification.addresses.join(", ");
+
+    if (verification.reason === "NO_ADDRESSES") {
+        return `El dominio ${domain} no resuelve a ninguna dirección. Su DNS debe apuntar a ${expected}`;
+    }
+
+    if (verification.reason === "DNS_ERROR") {
+        return `No se pudo consultar el DNS de ${domain}. Inténtalo de nuevo en unos minutos`;
+    }
+
+    return `El dominio ${domain} apunta a ${resolved}, pero este servidor es ${expected}`;
+}
+
+async function assertDomainForServer(
+    domain,
+    agent,
+    options = {}
+) {
+    const expectedIps =
+        getExpectedIps(agent);
+
+    if (expectedIps.length === 0) {
+        throw httpError(
+            409,
+            "No se pudo detectar la IP pública del servidor. Conecta el agente o define la IP pública en los ajustes del servidor"
+        );
+    }
+
+    const verify =
+        options.verifyDomain ||
+        verifyDomainPointsTo;
+    const verification =
+        await verify(
+            domain,
+            expectedIps
+        );
+
+    if (!verification.ok) {
+        const error = httpError(
+            409,
+            dnsErrorMessage(
+                domain,
+                verification,
+                expectedIps
+            )
+        );
+        error.details = {
+            domain,
+            expectedIps,
+            resolvedIps:
+                verification.addresses
+        };
+        throw error;
+    }
+
+    const conflict =
+        await pool.query(
+            `
+            SELECT application_id
+            FROM app_domains
+            WHERE lower(domain) = lower($1)
+            AND application_id <> $2
+            `,
+            [
+                domain,
+                Number(
+                    options.excludeApplicationId
+                ) || 0
+            ]
+        );
+
+    if (conflict.rows[0]) {
+        throw httpError(
+            409,
+            `El dominio ${domain} ya está asociado a otra aplicación`
+        );
+    }
+}
+
+function isDomainUniqueViolation(error) {
+    return (
+        error?.code === "23505" &&
+        String(
+            error?.constraint || ""
+        ).includes("app_domains")
+    );
 }
 
 function validateName(name) {
@@ -147,8 +300,14 @@ async function listApplications(userId, serverId) {
     const result =
         await pool.query(
             `
-            SELECT app.*
+            SELECT app.*,
+                   d.domain,
+                   d.status AS domain_status,
+                   d.tls_status,
+                   d.last_error AS domain_error
             FROM applications app
+            LEFT JOIN app_domains d
+                ON d.application_id = app.id
             INNER JOIN servers s ON s.id = app.server_id
             WHERE app.server_id = $1
             AND s.user_id = $2
@@ -164,8 +323,14 @@ async function getApplication(userId, serverId, applicationId) {
     const result =
         await pool.query(
             `
-            SELECT app.*
+            SELECT app.*,
+                   d.domain,
+                   d.status AS domain_status,
+                   d.tls_status,
+                   d.last_error AS domain_error
             FROM applications app
+            LEFT JOIN app_domains d
+                ON d.application_id = app.id
             INNER JOIN servers s ON s.id = app.server_id
             WHERE app.id = $1
             AND app.server_id = $2
@@ -187,7 +352,8 @@ async function getApplication(userId, serverId, applicationId) {
 async function createApplication(
     userId,
     serverId,
-    body
+    body,
+    dependencies = {}
 ) {
     const agent =
         await getOwnedAgent(
@@ -245,6 +411,32 @@ async function createApplication(
         throw httpError(
             400,
             "El puerto interno debe estar entre 1 y 65535"
+        );
+    }
+
+    const domain =
+        parseApplicationDomain(
+            body.domain
+        );
+
+    if (
+        domain &&
+        internalPort === null
+    ) {
+        throw httpError(
+            400,
+            "Define un puerto interno para poder usar un dominio"
+        );
+    }
+
+    if (domain) {
+        await assertDomainForServer(
+            domain,
+            agent,
+            {
+                verifyDomain:
+                    dependencies.verifyDomain
+            }
         );
     }
 
@@ -313,6 +505,36 @@ async function createApplication(
 
         const application =
             created.rows[0];
+
+        if (domain) {
+            try {
+                await client.query(
+                    `
+                    INSERT INTO app_domains
+                    (
+                        application_id,
+                        domain,
+                        status,
+                        tls_status
+                    )
+                    VALUES ($1,$2,'PENDING','PENDING')
+                    `,
+                    [
+                        application.id,
+                        domain
+                    ]
+                );
+            } catch (error) {
+                if (isDomainUniqueViolation(error)) {
+                    await client.query("ROLLBACK");
+                    throw httpError(
+                        409,
+                        `El dominio ${domain} ya está asociado a otra aplicación`
+                    );
+                }
+                throw error;
+            }
+        }
 
         if (
             body.env &&
@@ -459,7 +681,8 @@ async function getVolumePayload(applicationId) {
 async function deployApplication(
     userId,
     serverId,
-    applicationId
+    applicationId,
+    dependencies = {}
 ) {
     const agent =
         await getOwnedAgent(
@@ -486,6 +709,61 @@ async function deployApplication(
         );
     }
 
+    if (
+        ["DEPLOYING", "ROLLING_BACK"].includes(
+            application.status
+        )
+    ) {
+        throw httpError(
+            409,
+            "Ya hay un despliegue en curso para esta aplicación"
+        );
+    }
+
+    const inFlight =
+        await pool.query(
+            `
+            SELECT 1
+            FROM agent_commands
+            WHERE agent_id = $1
+            AND command_type = 'APP_DEPLOY'
+            AND status IN ('PENDING', 'IN_PROGRESS')
+            AND (payload->>'applicationId')::int = $2
+            LIMIT 1
+            `,
+            [agent.id, application.id]
+        );
+
+    if (inFlight.rows[0]) {
+        throw httpError(
+            409,
+            "Ya hay un despliegue en curso para esta aplicación"
+        );
+    }
+
+    if (
+        application.domain &&
+        !application.internal_port
+    ) {
+        throw httpError(
+            400,
+            "Define un puerto interno para poder usar un dominio"
+        );
+    }
+
+    if (application.domain) {
+        await assertDomainForServer(
+            application.domain,
+            agent,
+            {
+                excludeApplicationId:
+                    application.id,
+                verifyDomain:
+                    dependencies.verifyDomain
+            }
+        );
+    }
+
     const env =
         await getEnvPayload(application.id);
     const volumes =
@@ -507,6 +785,8 @@ async function deployApplication(
                     application.branch,
                 internalPort:
                     application.internal_port,
+                domain:
+                    application.domain || null,
                 restartPolicy:
                     application.restart_policy,
                 cpuLimit:
@@ -627,7 +907,11 @@ async function sendApplicationCommand(
                     application.container_name,
                 previousContainerName:
                     application
-                        .previous_container_name
+                        .previous_container_name,
+                domain:
+                    application.domain || null,
+                internalPort:
+                    application.internal_port
             }
         );
 
@@ -636,7 +920,9 @@ async function sendApplicationCommand(
             commandType ===
                 "APP_GENERATE_DEPLOY_KEY" ||
             commandType ===
-                "APP_PREPARE_ZIP_UPLOAD"
+                "APP_PREPARE_ZIP_UPLOAD" ||
+            commandType ===
+                "APP_ROUTE"
             ? application.status
             : "RUNNING";
 
@@ -671,6 +957,155 @@ async function sendApplicationCommand(
         commandId:
             command.id,
         status
+    };
+}
+
+async function setApplicationDomain(
+    userId,
+    serverId,
+    applicationId,
+    domainInput,
+    dependencies = {}
+) {
+    const agent =
+        await getOwnedAgent(
+            userId,
+            serverId
+        );
+    const application =
+        await getApplication(
+            userId,
+            serverId,
+            applicationId
+        );
+
+    const domain =
+        parseApplicationDomain(
+            domainInput
+        );
+
+    if (
+        domain &&
+        !application.internal_port
+    ) {
+        throw httpError(
+            400,
+            "Define un puerto interno para poder usar un dominio"
+        );
+    }
+
+    if (domain) {
+        await assertDomainForServer(
+            domain,
+            agent,
+            {
+                excludeApplicationId:
+                    application.id,
+                verifyDomain:
+                    dependencies.verifyDomain
+            }
+        );
+    }
+
+    const client =
+        await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        if (domain) {
+            await client.query(
+                `
+                INSERT INTO app_domains
+                (
+                    application_id,
+                    domain,
+                    status,
+                    tls_status,
+                    last_error,
+                    updated_at
+                )
+                VALUES ($1,$2,'PENDING','PENDING',NULL,CURRENT_TIMESTAMP)
+                ON CONFLICT (application_id)
+                DO UPDATE SET
+                    domain = EXCLUDED.domain,
+                    status = 'PENDING',
+                    tls_status = 'PENDING',
+                    last_error = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                `,
+                [
+                    application.id,
+                    domain
+                ]
+            );
+        } else {
+            await client.query(
+                `
+                DELETE FROM app_domains
+                WHERE application_id = $1
+                `,
+                [application.id]
+            );
+        }
+
+        await client.query("COMMIT");
+    } catch (error) {
+        await client.query("ROLLBACK");
+
+        if (isDomainUniqueViolation(error)) {
+            throw httpError(
+                409,
+                `El dominio ${domain} ya está asociado a otra aplicación`
+            );
+        }
+
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    let commandId = null;
+
+    if (
+        application.status === "RUNNING" &&
+        application.container_name
+    ) {
+        const command =
+            await commandService.createCommand(
+                agent.id,
+                "APP_ROUTE",
+                {
+                    applicationId:
+                        application.id,
+                    containerName:
+                        application.container_name,
+                    previousContainerName:
+                        application
+                            .previous_container_name,
+                    domain,
+                    internalPort:
+                        application.internal_port
+                }
+            );
+        commandId = command.id;
+    }
+
+    await createAuditLog(
+        "APPLICATION_DOMAIN_UPDATED",
+        {
+            serverId,
+            applicationId:
+                application.id,
+            domain
+        }
+    );
+
+    return {
+        applicationId:
+            application.id,
+        domain,
+        commandId
     };
 }
 
@@ -961,6 +1396,28 @@ async function handleCommandCompletion(command) {
             ]
         );
 
+        if (successful) {
+            await pool.query(
+                `
+                UPDATE app_domains
+                SET status = 'ACTIVE',
+                    tls_status =
+                        COALESCE($2, tls_status),
+                    last_error = $3,
+                    updated_at =
+                        CURRENT_TIMESTAMP
+                WHERE application_id = $1
+                `,
+                [
+                    applicationId,
+                    command.result?.route
+                        ?.tlsStatus || null,
+                    command.result?.route
+                        ?.error || null
+                ]
+            );
+        }
+
         return;
     }
 
@@ -979,7 +1436,96 @@ async function handleCommandCompletion(command) {
         return;
     }
 
-    const status =
+    if (
+        command.command_type ===
+            "APP_ROLLBACK"
+    ) {
+        await pool.query(
+            `
+            UPDATE applications
+            SET status = $2,
+                previous_container_name = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $1
+            `,
+            [
+                applicationId,
+                successful
+                    ? "RUNNING"
+                    : "FAILED"
+            ]
+        );
+
+        if (successful) {
+            await pool.query(
+                `
+                UPDATE app_domains
+                SET status = 'ACTIVE',
+                    tls_status =
+                        COALESCE($2, tls_status),
+                    last_error = $3,
+                    updated_at =
+                        CURRENT_TIMESTAMP
+                WHERE application_id = $1
+                `,
+                [
+                    applicationId,
+                    command.result?.route
+                        ?.tlsStatus || null,
+                    command.result?.route
+                        ?.error || null
+                ]
+            );
+        }
+
+        return;
+    }
+
+    if (
+        command.command_type ===
+            "APP_ROUTE"
+    ) {
+        if (successful) {
+            await pool.query(
+                `
+                UPDATE app_domains
+                SET status = 'ACTIVE',
+                    tls_status =
+                        COALESCE($2, tls_status),
+                    last_error = $3,
+                    updated_at =
+                        CURRENT_TIMESTAMP
+                WHERE application_id = $1
+                `,
+                [
+                    applicationId,
+                    command.result?.route
+                        ?.tlsStatus || null,
+                    command.result?.route
+                        ?.error || null
+                ]
+            );
+        } else {
+            await pool.query(
+                `
+                UPDATE app_domains
+                SET status = 'FAILED',
+                    last_error = $2,
+                    updated_at =
+                        CURRENT_TIMESTAMP
+                WHERE application_id = $1
+                `,
+                [
+                    applicationId,
+                    command.result?.error ||
+                        command.result?.message ||
+                        "No se pudo actualizar el dominio"
+                ]
+            );
+        }
+
+        return;
+    }
         successful
             ? (
                 command.command_type ===
@@ -988,6 +1534,33 @@ async function handleCommandCompletion(command) {
                     : "RUNNING"
             )
             : "FAILED";
+
+    if (
+        successful &&
+        [
+            "APP_START",
+            "APP_STOP",
+            "APP_RESTART"
+        ].includes(
+            command.command_type
+        )
+    ) {
+        await pool.query(
+            `
+            UPDATE app_domains
+            SET status = $2,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE application_id = $1
+            `,
+            [
+                applicationId,
+                command.command_type ===
+                    "APP_STOP"
+                    ? "INACTIVE"
+                    : "ACTIVE"
+            ]
+        );
+    }
 
     await pool.query(
         `
@@ -1007,6 +1580,7 @@ module.exports = {
     deployApplication,
     sendApplicationCommand,
     createApplicationZipUpload,
+    setApplicationDomain,
     handleZipUploadCompletion,
     getApplicationDeployments,
     handleCommandCompletion

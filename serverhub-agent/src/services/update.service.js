@@ -372,7 +372,9 @@ function mezclarConfiguracion(
             "agentToken",
             "agentSecret",
             "heartbeatIntervalMs",
-            "statsIntervalMs"
+            "statsIntervalMs",
+            "caddyAcmeCa",
+            "caddyEmail"
         ]
     ) {
 

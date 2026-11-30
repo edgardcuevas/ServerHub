@@ -16,6 +16,9 @@ function EditServerModal({ server, onClose, onUpdated }) {
   const [diskThreshold, setDiskThreshold] = useState(
     server.disk_threshold ?? 90
   );
+  const [publicIp, setPublicIp] = useState(
+    server.public_ip || ""
+  );
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const showToast = useToast();
@@ -120,6 +123,12 @@ function EditServerModal({ server, onClose, onUpdated }) {
               {loading ? "Guardando..." : "Guardar cambios"}
             </Button>
           </div>
+          <Field
+            label="IP publica (opcional)"
+            type="text"
+            value={publicIp}
+            onChange={(e) => setPublicIp(e.target.value)}
+          />
         </form>
       </div>
     </div>

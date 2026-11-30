@@ -73,6 +73,10 @@ const {
 } = require(
     "./application.service"
 );
+const caddy =
+    require(
+        "./caddy.service"
+    );
 
 async function executeCommand(
     command,
@@ -264,6 +268,16 @@ async function executeCommand(
         command.payload || {}
     );
 
+        case "APP_ROUTE":
+
+    return await caddy.applyRoute(
+        command.payload || {},
+        {
+            reportEvent:
+                contexto.reportEvent
+        }
+    );
+
         case "APP_LOGS":
         case "APP_START":
         case "APP_STOP":
@@ -274,7 +288,8 @@ async function executeCommand(
     return await runContainerCommand(
         command.payload || {},
         command.command_type,
-        contexto.reportEvent
+        contexto.reportEvent,
+        contexto
     );
 
         case "DECOMMISSION":
