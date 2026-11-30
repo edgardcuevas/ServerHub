@@ -8,6 +8,7 @@ const {
     isValidGitBranch,
     isValidGitRepositoryUrl,
     isValidPrivateGitRepositoryUrl,
+    isValidApplicationZipPath,
     isValidApplicationHealthcheck,
     getFailedApplicationDeploymentStatus
 } = require(
@@ -19,7 +20,34 @@ test(
     () => {
         assert.deepEqual(
             [...SOURCE_TYPES],
-            ["IMAGE", "GIT", "GIT_PRIVATE"]
+            ["IMAGE", "GIT", "GIT_PRIVATE", "ZIP"]
+        );
+    }
+);
+
+test(
+    "acepta únicamente la ruta ZIP privada asociada a la aplicación",
+    () => {
+        assert.equal(
+            isValidApplicationZipPath(
+                "/home/agent/.serverhub/app-uploads/app-42/source.zip",
+                42
+            ),
+            true
+        );
+        assert.equal(
+            isValidApplicationZipPath(
+                "/home/agent/.serverhub/app-uploads/app-43/source.zip",
+                42
+            ),
+            false
+        );
+        assert.equal(
+            isValidApplicationZipPath(
+                "/home/agent/.serverhub/app-uploads/app-42/other.zip",
+                42
+            ),
+            false
         );
     }
 );

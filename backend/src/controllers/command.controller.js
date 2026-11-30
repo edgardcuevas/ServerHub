@@ -169,6 +169,11 @@ async function completeCommand(
                         transferId
                     );
 
+                    await applicationService
+                        .handleZipUploadCompletion(
+                            command
+                        );
+
                     removeUpload(
                         transferId
                     );

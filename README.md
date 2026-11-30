@@ -16,7 +16,7 @@ Sistema web para registrar, monitorear y administrar servidores mediante un agen
 - Sesiones administrativas temporales para operaciones remotas.
 - Gestión remota de servicios y archivos mediante comandos ejecutados por el agente.
 - Preparación automatizada de servidores Linux (Docker CE desde su repositorio oficial, Caddy en 80/443, UFW/firewalld, usuario `deploy`) con preflight, idempotencia y reintento por paso.
-- Aplicaciones desde imágenes Docker o repositorios GitHub públicos/privados con `Dockerfile`, mediante deploy keys de solo lectura para repos privados; healthchecks con promoción segura de despliegues y builds/logs consultables desde el panel.
+- Aplicaciones desde imágenes Docker, repositorios GitHub públicos/privados o ZIP local (hasta 100 MiB, con `Dockerfile` en la raíz); deploy keys de solo lectura para repos privados, healthchecks con promoción segura y builds/logs consultables desde el panel.
 
 ## Arquitectura
 

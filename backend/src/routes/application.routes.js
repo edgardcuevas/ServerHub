@@ -22,6 +22,7 @@ const {
     listApplications,
     createApplication,
     deployApplication,
+    createZipUpload,
     applicationAction,
     getDeployments
 } = require(
@@ -49,6 +50,13 @@ router.post(
     authenticate,
     requireAdminSession,
     deployApplication
+);
+
+router.post(
+    "/:applicationId/zip-upload",
+    authenticate,
+    requireAdminSession,
+    createZipUpload
 );
 
 router.post(

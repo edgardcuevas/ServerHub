@@ -74,6 +74,28 @@ async function deployApplication(req, res) {
     }
 }
 
+async function createZipUpload(req, res) {
+    try {
+        const result =
+            await applicationService
+                .createApplicationZipUpload(
+                    req.user.id,
+                    req.params.id,
+                    req.params.applicationId,
+                    req.body.prepareCommandId
+                );
+        return res.status(201).json({
+            success: true,
+            ...result
+        });
+    } catch (error) {
+        return responderError(
+            res,
+            error
+        );
+    }
+}
+
 async function applicationAction(req, res) {
     const action =
         req.params.action
@@ -86,7 +108,9 @@ async function applicationAction(req, res) {
         REMOVE: "APP_REMOVE",
         LOGS: "APP_LOGS",
         "DEPLOY-KEY":
-            "APP_GENERATE_DEPLOY_KEY"
+            "APP_GENERATE_DEPLOY_KEY",
+        "PREPARE-ZIP":
+            "APP_PREPARE_ZIP_UPLOAD"
     };
     const commandType =
         types[action];
@@ -145,6 +169,7 @@ module.exports = {
     listApplications,
     createApplication,
     deployApplication,
+    createZipUpload,
     applicationAction,
     getDeployments
 };

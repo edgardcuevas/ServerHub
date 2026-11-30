@@ -75,6 +75,29 @@ export function applicationAction(
   );
 }
 
+export function createApplicationZipUpload(
+  adminToken,
+  serverId,
+  applicationId,
+  prepareCommandId
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps/${applicationId}/zip-upload`,
+    {
+      method: "POST",
+      headers:
+        adminHeaders(
+          adminToken,
+          true
+        ),
+      body:
+        JSON.stringify({
+          prepareCommandId
+        })
+    }
+  );
+}
+
 export function getApplicationDeployments(
   adminToken,
   serverId,

@@ -1,5 +1,10 @@
 const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
 const http = require("../utils/http");
+const {
+    Transform
+} = require("stream");
 
 const {
     pipeline
@@ -30,6 +35,41 @@ const {
 } = require(
     "../utils/path-safety"
 );
+const {
+    assertApplicationZipUploadPath
+} = require(
+    "../utils/application-zip.util"
+);
+const MAX_ZIP_UPLOAD_BYTES =
+    100 * 1024 * 1024;
+
+function createZipUploadSizeLimiter(
+    maxBytes = MAX_ZIP_UPLOAD_BYTES
+) {
+    let bytesReceived = 0;
+
+    return new Transform({
+        transform(
+            chunk,
+            encoding,
+            callback
+        ) {
+            bytesReceived +=
+                chunk.length;
+
+            if (bytesReceived > maxBytes) {
+                callback(
+                    new Error(
+                        "El archivo ZIP supera el límite de 100 MiB"
+                    )
+                );
+                return;
+            }
+
+            callback(null, chunk);
+        }
+    });
+}
 
 async function streamDownload(
     transferId,
@@ -138,6 +178,10 @@ async function streamUpload(
         );
     }
 
+    const applicationId =
+        assertApplicationZipUploadPath(
+            filePath
+        );
     const safePath =
         await resolveSafePath(
             filePath,
@@ -201,17 +245,49 @@ async function streamUpload(
             }
         );
 
+    const temporaryPath =
+        applicationId
+            ? path.join(
+                path.dirname(safePath),
+                `.source-${crypto.randomUUID()}.upload`
+            )
+            : safePath;
     const fileStream =
         fs.createWriteStream(
-            safePath
+            temporaryPath,
+            applicationId
+                ? {
+                    flags: "wx",
+                    mode: 0o600
+                }
+                : undefined
         );
+    const sizeLimiter =
+        applicationId
+            ? createZipUploadSizeLimiter()
+            : null;
 
     try {
-
-        await pipeline(
-            response.data,
-            fileStream
-        );
+        if (sizeLimiter) {
+            await pipeline(
+                response.data,
+                sizeLimiter,
+                fileStream
+            );
+            fs.renameSync(
+                temporaryPath,
+                safePath
+            );
+            fs.chmodSync(
+                safePath,
+                0o600
+            );
+        } else {
+            await pipeline(
+                response.data,
+                fileStream
+            );
+        }
 
     } catch (error) {
 
@@ -232,6 +308,13 @@ async function streamUpload(
             );
         }
 
+        if (applicationId) {
+            fs.rmSync(
+                temporaryPath,
+                { force: true }
+            );
+        }
+
         throw error;
     }
 
@@ -246,5 +329,7 @@ async function streamUpload(
 
 module.exports = {
     streamDownload,
-    streamUpload
+    streamUpload,
+    createZipUploadSizeLimiter,
+    MAX_ZIP_UPLOAD_BYTES
 };

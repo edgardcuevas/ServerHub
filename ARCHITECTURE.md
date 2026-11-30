@@ -91,8 +91,12 @@ El primer `FULL` sobre Ubuntu 26.04.1 LTS instaló Docker CE desde el repositori
 Las rutas `/api/server/:id/apps` requieren JWT y sesión administrativa. La
 creación guarda la aplicación y cifra variables de entorno; el despliegue
 encola `APP_DEPLOY` y el agente acepta imágenes Docker, repositorios públicos
-de `github.com` por HTTPS o repositorios privados de GitHub por SSH, todos con
-`Dockerfile` en la raíz. Un healthcheck opcional se ejecuta dentro del
+de `github.com` por HTTPS, repositorios privados de GitHub por SSH o un ZIP
+subido desde el navegador (hasta 100 MiB). Git y ZIP requieren un
+`Dockerfile` en la raíz. La transferencia ZIP usa streaming a un archivo
+temporal privado y lo promueve atómicamente al completarse; la extracción
+rechaza traversal, enlaces simbólicos, duplicados y más de 500 MiB o 10000
+entradas. Un healthcheck opcional se ejecuta dentro del
 contenedor; el agente espera su estado `healthy` antes de promover un nuevo
 despliegue y elimina el contenedor temporal si falla. Para repos privados,
 `APP_GENERATE_DEPLOY_KEY` crea
@@ -103,8 +107,8 @@ sin shell y limitado al protocolo requerido; el checkout temporal se elimina
 al terminar. Las líneas de build y de `docker logs` se consultan mediante el
 canal de eventos cada dos segundos.
 
-ZIP, Compose, generación de plantillas y enrutamiento de dominios/TLS todavía
-no están habilitados. La migración
+Compose, generación de plantillas y enrutamiento de dominios/TLS todavía no
+están habilitados. La migración
 `20261128_phase4_applications.sql` debe aplicarse manualmente antes de usar
 estas rutas.
 

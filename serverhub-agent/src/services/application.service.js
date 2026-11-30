@@ -17,6 +17,20 @@ const {
 } = require(
     "../utils/application-source.util"
 );
+const {
+    getApplicationZipUploadPaths,
+    ensureApplicationZipUploadDirectory,
+    assertApplicationZipUploadDirectory,
+    assertApplicationZipUploadPath
+} = require(
+    "../utils/application-zip.util"
+);
+const {
+    extractZipArchive,
+    MAX_ZIP_ARCHIVE_BYTES
+} = require(
+    "./zip-extract.service"
+);
 
 const APP_DEPLOY_KEY_DIR =
     path.join(
@@ -716,6 +730,168 @@ async function buildFromGit(
     }
 }
 
+async function prepareZipUpload(
+    payload,
+    dependencies = {}
+) {
+    const paths =
+        ensureApplicationZipUploadDirectory(
+            payload.applicationId,
+            dependencies.homeDirectory
+        );
+
+    assertApplicationZipUploadPath(
+        paths.archive,
+        dependencies.homeDirectory
+    );
+
+    return {
+        uploadPath: paths.archive,
+        maxUploadBytes:
+            MAX_ZIP_ARCHIVE_BYTES
+    };
+}
+
+function removeApplicationZipUpload(
+    applicationId,
+    homeDirectory = os.homedir()
+) {
+    const paths =
+        getApplicationZipUploadPaths(
+            applicationId,
+            homeDirectory
+        );
+
+    if (
+        !assertApplicationZipUploadDirectory(
+            applicationId,
+            homeDirectory
+        )
+    ) {
+        return;
+    }
+
+    fs.rmSync(
+        paths.directory,
+        {
+            recursive: true,
+            force: true
+        }
+    );
+}
+
+async function buildFromZip(
+    payload,
+    reportEvent,
+    dependencies = {}
+) {
+    const paths =
+        getApplicationZipUploadPaths(
+            payload.applicationId,
+            dependencies.homeDirectory
+        );
+    const archiveApplicationId =
+        assertApplicationZipUploadPath(
+            payload.source,
+            dependencies.homeDirectory
+        );
+
+    if (
+        typeof payload.source !== "string" ||
+        archiveApplicationId !==
+            payload.applicationId ||
+        path.resolve(payload.source) !==
+            path.resolve(paths.archive)
+    ) {
+        throw new Error(
+            "La ruta del ZIP de la aplicación no es válida"
+        );
+    }
+
+    const workdir =
+        fs.mkdtempSync(
+            path.join(
+                os.tmpdir(),
+                "serverhub-zip-build-"
+            )
+        );
+    const repository =
+        path.join(
+            workdir,
+            "source"
+        );
+    const image =
+        `serverhub-app-${payload.applicationId}:build-${Date.now()}`;
+
+    try {
+        await extractZipArchive(
+            paths.archive,
+            repository
+        );
+
+        const dockerfile =
+            path.join(
+                repository,
+                "Dockerfile"
+            );
+
+        if (
+            !fs.existsSync(dockerfile) ||
+            !fs.statSync(dockerfile).isFile()
+        ) {
+            throw new Error(
+                "El ZIP no contiene un Dockerfile en su raíz"
+            );
+        }
+
+        const buildImage =
+            dependencies.buildImage ||
+            (async () => {
+                reportEvent?.(
+                    "stdout",
+                    `Construyendo imagen ${image}`
+                );
+                await docker(
+                    [
+                        "build",
+                        "--tag",
+                        image,
+                        "--file",
+                        dockerfile,
+                        repository
+                    ],
+                    reportEvent
+                );
+            });
+
+        await buildImage(
+            image,
+            dockerfile,
+            repository
+        );
+
+        const startImage =
+            dependencies.startImage ||
+            (() =>
+                deployImage(
+                    payload,
+                    reportEvent,
+                    image,
+                    false
+                ));
+
+        return startImage(image);
+    } finally {
+        fs.rmSync(
+            workdir,
+            {
+                recursive: true,
+                force: true
+            }
+        );
+    }
+}
+
 async function deployApplication(
     payload,
     reportEvent
@@ -736,6 +912,15 @@ async function deployApplication(
             "GIT_PRIVATE"
     ) {
         return buildFromGit(
+            payload,
+            reportEvent
+        );
+    }
+
+    if (
+        payload.sourceType === "ZIP"
+    ) {
+        return buildFromZip(
             payload,
             reportEvent
         );
@@ -823,6 +1008,9 @@ async function runContainerCommand(
         removeDeployKey(
             payload.applicationId
         );
+        removeApplicationZipUpload(
+            payload.applicationId
+        );
         return {
             log:
                 `Contenedor ${name} eliminado`
@@ -885,6 +1073,9 @@ module.exports = {
     deployImage,
     runContainerCommand,
     buildFromGit,
+    buildFromZip,
+    prepareZipUpload,
+    removeApplicationZipUpload,
     generateDeployKey,
     getDeployKeyPaths,
     waitForContainer

@@ -11,9 +11,13 @@ const {
     createAuditLog
 } = require("./audit.service");
 const {
+    createTransfer
+} = require("./file-transfer.service");
+const {
     SOURCE_TYPES,
     isValidGitRepositoryUrl,
     isValidPrivateGitRepositoryUrl,
+    isValidApplicationZipPath,
     isValidGitBranch,
     isValidApplicationHealthcheck,
     getFailedApplicationDeploymentStatus
@@ -90,7 +94,7 @@ function validateSource(
     if (!SOURCE_TYPES.has(sourceType)) {
         throw httpError(
             400,
-            "Por ahora solo se admiten imágenes Docker, repositorios públicos o privados de GitHub"
+            "La fuente debe ser una imagen Docker, un repositorio público o privado de GitHub, o un ZIP"
         );
     }
 
@@ -197,10 +201,12 @@ async function createApplication(
             ? body.sourceType
                 .toUpperCase()
             : "IMAGE";
-    const source =
-        typeof body.source === "string"
-            ? body.source.trim()
-            : "";
+    let source = "";
+    if (sourceType === "ZIP") {
+        source = "ZIP_UPLOAD_PENDING";
+    } else if (typeof body.source === "string") {
+        source = body.source.trim();
+    }
 
     validateName(name);
     validateSource(
@@ -467,6 +473,19 @@ async function deployApplication(
             applicationId
         );
 
+    if (
+        application.source_type === "ZIP" &&
+        !isValidApplicationZipPath(
+            application.source,
+            application.id
+        )
+    ) {
+        throw httpError(
+            409,
+            "Primero debes subir el archivo ZIP de la aplicación"
+        );
+    }
+
     const env =
         await getEnvPayload(application.id);
     const volumes =
@@ -585,6 +604,18 @@ async function sendApplicationCommand(
         );
     }
 
+    if (
+        commandType ===
+            "APP_PREPARE_ZIP_UPLOAD" &&
+        application.source_type !==
+            "ZIP"
+    ) {
+        throw httpError(
+            400,
+            "La subida ZIP solo está disponible para aplicaciones ZIP"
+        );
+    }
+
     const command =
         await commandService.createCommand(
             agent.id,
@@ -603,7 +634,9 @@ async function sendApplicationCommand(
     let status =
         commandType === "APP_LOGS" ||
             commandType ===
-                "APP_GENERATE_DEPLOY_KEY"
+                "APP_GENERATE_DEPLOY_KEY" ||
+            commandType ===
+                "APP_PREPARE_ZIP_UPLOAD"
             ? application.status
             : "RUNNING";
 
@@ -665,6 +698,174 @@ async function getApplicationDeployments(
         );
 
     return result.rows;
+}
+
+async function createApplicationZipUpload(
+    userId,
+    serverId,
+    applicationId,
+    prepareCommandId
+) {
+    const agent =
+        await getOwnedAgent(
+            userId,
+            serverId
+        );
+    const application =
+        await getApplication(
+            userId,
+            serverId,
+            applicationId
+        );
+
+    if (
+        application.source_type !== "ZIP"
+    ) {
+        throw httpError(
+            400,
+            "La subida ZIP solo está disponible para aplicaciones ZIP"
+        );
+    }
+
+    const commandId =
+        Number(prepareCommandId);
+
+    if (
+        !Number.isSafeInteger(commandId) ||
+        commandId < 1 ||
+        commandId > 2147483647
+    ) {
+        throw httpError(
+            400,
+            "Identificador de preparación ZIP no válido"
+        );
+    }
+
+    const commandResult =
+        await pool.query(
+            `
+            SELECT command_type, status, payload, result
+            FROM agent_commands
+            WHERE id = $1
+            AND agent_id = $2
+            `,
+            [commandId, agent.id]
+        );
+    const prepareCommand =
+        commandResult.rows[0];
+
+    if (
+        !prepareCommand ||
+        prepareCommand.command_type !==
+            "APP_PREPARE_ZIP_UPLOAD" ||
+        prepareCommand.status !==
+            "COMPLETED" ||
+        Number(
+            prepareCommand.payload
+                ?.applicationId
+        ) !== Number(application.id)
+    ) {
+        throw httpError(
+            409,
+            "La preparación de subida ZIP no ha finalizado correctamente"
+        );
+    }
+
+    const uploadPath =
+        prepareCommand.result
+            ?.uploadPath;
+
+    if (
+        !isValidApplicationZipPath(
+            uploadPath,
+            application.id
+        )
+    ) {
+        throw httpError(
+            502,
+            "El agente devolvió una ruta de subida ZIP no válida"
+        );
+    }
+
+    const transfer =
+        await createTransfer(
+            userId,
+            serverId,
+            "UPLOAD",
+            `app-${application.id}.zip`,
+            uploadPath
+        );
+
+    return {
+        transferId:
+            transfer.transfer_id,
+        status:
+            transfer.status
+    };
+}
+
+async function handleZipUploadCompletion(
+    command
+) {
+    if (
+        command.status !== "COMPLETED" ||
+        !command.payload?.transferId
+    ) {
+        return;
+    }
+
+    const result =
+        await pool.query(
+            `
+            SELECT server_id, file_path
+            FROM file_transfers
+            WHERE transfer_id = $1
+            AND direction = 'UPLOAD'
+            AND status = 'COMPLETED'
+            `,
+            [command.payload.transferId]
+        );
+    const transfer =
+        result.rows[0];
+    const match =
+        typeof transfer?.file_path === "string"
+            ? /(?:^|[\\/])\.serverhub[\\/]app-uploads[\\/]app-([1-9][0-9]*)[\\/]source\.zip$/.exec(
+                transfer.file_path
+            )
+            : null;
+
+    if (!match) {
+        return;
+    }
+
+    const applicationId =
+        Number(match[1]);
+
+    if (
+        !Number.isSafeInteger(applicationId) ||
+        !isValidApplicationZipPath(
+            transfer.file_path,
+            applicationId
+        )
+    ) {
+        return;
+    }
+
+    await pool.query(
+        `
+        UPDATE applications
+        SET source = $2,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = $1
+        AND server_id = $3
+        AND source_type = 'ZIP'
+        `,
+        [
+            applicationId,
+            transfer.file_path,
+            transfer.server_id
+        ]
+    );
 }
 
 async function handleCommandCompletion(command) {
@@ -805,6 +1006,8 @@ module.exports = {
     createApplication,
     deployApplication,
     sendApplicationCommand,
+    createApplicationZipUpload,
+    handleZipUploadCompletion,
     getApplicationDeployments,
     handleCommandCompletion
 };

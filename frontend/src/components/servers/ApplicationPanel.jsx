@@ -6,15 +6,52 @@ import {
 import {
   applicationAction,
   createApplication,
+  createApplicationZipUpload,
   deployApplication,
   getApplicationCommandState,
   getApplications,
   getApplicationEvents,
   getApplicationDeployments
 } from "../../services/applicationService";
+import {
+  uploadStream,
+  waitForCommand
+} from "../../services/fileService";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { useToast } from "../ui/toastContext";
+
+const MAX_ZIP_FILE_BYTES =
+  100 * 1024 * 1024;
+
+async function validateZipFile(file) {
+  if (
+    !file ||
+    !/\.zip$/i.test(file.name) ||
+    file.size < 4 ||
+    file.size > MAX_ZIP_FILE_BYTES
+  ) {
+    throw new Error(
+      "Selecciona un archivo .zip de hasta 100 MiB"
+    );
+  }
+
+  const signature =
+    new Uint8Array(
+      await file.slice(0, 4).arrayBuffer()
+    );
+
+  if (
+    signature[0] !== 0x50 ||
+    signature[1] !== 0x4b ||
+    signature[2] !== 0x03 ||
+    signature[3] !== 0x04
+  ) {
+    throw new Error(
+      "El archivo seleccionado no parece ser un ZIP válido"
+    );
+  }
+}
 
 function ApplicationPanel({
   serverId,
@@ -42,8 +79,16 @@ function ApplicationPanel({
     useState(null);
   const [deployKey, setDeployKey] =
     useState(null);
+  const [zipFile, setZipFile] =
+    useState(null);
+  const [zipUploadApplication, setZipUploadApplication] =
+    useState(null);
+  const [zipUploadMessage, setZipUploadMessage] =
+    useState("");
   const [logs, setLogs] =
     useState([]);
+  const zipUploadInput =
+    useRef(null);
   const eventCursor =
     useRef(0);
   const [form, setForm] =
@@ -68,6 +113,7 @@ function ApplicationPanel({
         response.applications || []
       );
       setError("");
+      return response.applications || [];
     } catch (failure) {
       setError(
         failure.message ||
@@ -233,11 +279,117 @@ function ApplicationPanel({
     );
   }
 
+  async function uploadZipForApplication(
+    application,
+    file
+  ) {
+    await validateZipFile(file);
+    setZipUploadMessage(
+      `Preparando la subida de ${application.name}...`
+    );
+
+    const prepareResponse =
+      await applicationAction(
+        adminToken,
+        serverId,
+        application.id,
+        "prepare-zip"
+      );
+    await waitForCommand(
+      adminToken,
+      serverId,
+      prepareResponse.commandId,
+      {
+        timeoutMs: 60000
+      }
+    );
+
+    setZipUploadMessage(
+      `Subiendo ${file.name}...`
+    );
+    const transfer =
+      await createApplicationZipUpload(
+        adminToken,
+        serverId,
+        application.id,
+        prepareResponse.commandId
+      );
+    await uploadStream(
+      adminToken,
+      transfer.transferId,
+      file
+    );
+
+    setZipUploadMessage("");
+    const refreshed =
+      await load();
+    const updatedApplication =
+      refreshed?.find(
+        (item) =>
+          item.id === application.id
+      );
+    if (updatedApplication) {
+      await choose(updatedApplication);
+    }
+  }
+
+  async function handleZipFileChange(event) {
+    const file =
+      event.target.files?.[0];
+    const application =
+      zipUploadApplication;
+    event.target.value = "";
+    setZipUploadApplication(null);
+
+    if (!file || !application) {
+      return;
+    }
+
+    setWorking(true);
+    try {
+      await uploadZipForApplication(
+        application,
+        file
+      );
+      showToast(
+        "ZIP subido correctamente"
+      );
+    } catch (failure) {
+      setZipUploadMessage("");
+      showToast(
+        failure.message ||
+          "No se pudo subir el ZIP",
+        "danger"
+      );
+      await load();
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  function chooseZipFile(application) {
+    setZipUploadApplication(
+      application
+    );
+    zipUploadInput.current?.click();
+  }
+
   async function submit(event) {
     event.preventDefault();
     setWorking(true);
 
     try {
+      const sourceType =
+        form.sourceType;
+      const selectedZipFile =
+        zipFile;
+
+      if (sourceType === "ZIP") {
+        await validateZipFile(
+          selectedZipFile
+        );
+      }
+
       const data =
         await createApplication(
           adminToken,
@@ -245,9 +397,11 @@ function ApplicationPanel({
           {
             name:
               form.name,
-            sourceType: form.sourceType,
+            sourceType,
             source:
-              form.source,
+              sourceType === "ZIP"
+                ? null
+                : form.source,
             branch:
               form.branch || null,
             internalPort:
@@ -265,7 +419,9 @@ function ApplicationPanel({
           }
         );
       showToast(
-        "Aplicación creada"
+        sourceType === "ZIP"
+          ? "Aplicación creada; iniciando subida"
+          : "Aplicación creada"
       );
       setForm({
         name: "",
@@ -276,6 +432,7 @@ function ApplicationPanel({
         memoryLimit: "",
         healthcheck: ""
       });
+      setZipFile(null);
       await load();
       if (
         data.application
@@ -283,6 +440,23 @@ function ApplicationPanel({
         await choose(
           data.application
         );
+        if (sourceType === "ZIP") {
+          try {
+            await uploadZipForApplication(
+              data.application,
+              selectedZipFile
+            );
+            showToast(
+              "ZIP subido correctamente"
+            );
+          } catch (failure) {
+            setZipUploadMessage("");
+            showToast(
+              `Aplicación creada, pero no se pudo subir el ZIP: ${failure.message}`,
+              "danger"
+            );
+          }
+        }
       }
     } catch (failure) {
       showToast(
@@ -416,13 +590,16 @@ function ApplicationPanel({
             <select
               value={form.sourceType}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  sourceType:
-                    event.target.value,
-                  source: "",
-                  branch: ""
-                })
+                {
+                  setForm({
+                    ...form,
+                    sourceType:
+                      event.target.value,
+                    source: "",
+                    branch: ""
+                  });
+                  setZipFile(null);
+                }
               }
             >
               <option value="IMAGE">
@@ -434,33 +611,56 @@ function ApplicationPanel({
               <option value="GIT_PRIVATE">
                 Repositorio privado de GitHub
               </option>
+              <option value="ZIP">
+                Archivo ZIP local
+              </option>
             </select>
           </label>
-          <label>
-            {form.sourceType === "GIT"
-              ? "URL HTTPS del repositorio"
-              : form.sourceType === "GIT_PRIVATE"
-                ? "URL SSH del repositorio"
-              : "Imagen Docker"}
-            <input
-              value={form.source}
-              onChange={(event) =>
-                setForm({
-                  ...form,
-                  source:
-                    event.target.value
-                })
-              }
-              required
-              placeholder={
-                form.sourceType === "GIT"
-                  ? "https://github.com/usuario/proyecto.git"
-                  : form.sourceType === "GIT_PRIVATE"
-                    ? "git@github.com:usuario/proyecto.git"
-                  : "nginx:alpine"
-              }
-            />
-          </label>
+          {form.sourceType === "ZIP" ? (
+            <label>
+              Archivo ZIP (máx. 100 MiB)
+              <input
+                type="file"
+                accept=".zip,application/zip"
+                onChange={(event) =>
+                  setZipFile(
+                    event.target.files?.[0] ||
+                      null
+                  )
+                }
+                required
+              />
+              <small>
+                Debe incluir un Dockerfile en la raíz.
+              </small>
+            </label>
+          ) : (
+            <label>
+              {form.sourceType === "GIT"
+                ? "URL HTTPS del repositorio"
+                : form.sourceType === "GIT_PRIVATE"
+                  ? "URL SSH del repositorio"
+                  : "Imagen Docker"}
+              <input
+                value={form.source}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    source:
+                      event.target.value
+                  })
+                }
+                required
+                placeholder={
+                  form.sourceType === "GIT"
+                    ? "https://github.com/usuario/proyecto.git"
+                    : form.sourceType === "GIT_PRIVATE"
+                      ? "git@github.com:usuario/proyecto.git"
+                      : "nginx:alpine"
+                }
+              />
+            </label>
+          )}
           {["GIT", "GIT_PRIVATE"].includes(
             form.sourceType
           ) && (
@@ -544,6 +744,11 @@ function ApplicationPanel({
 
         <div className="app-list">
           <h3>Aplicaciones</h3>
+          {zipUploadMessage && (
+            <p role="status">
+              {zipUploadMessage}
+            </p>
+          )}
           {error && (
             <p className="app-error">
               {error}
@@ -584,9 +789,12 @@ function ApplicationPanel({
                   </span>
                 </button>
                 <code>
-                  {
-                    application.source
-                  }
+                  {application.source_type === "ZIP"
+                    ? application.source ===
+                      "ZIP_UPLOAD_PENDING"
+                      ? "ZIP pendiente de subir"
+                      : "ZIP cargado"
+                    : application.source}
                 </code>
                 <div className="app-card__actions">
                   <Button
@@ -596,11 +804,30 @@ function ApplicationPanel({
                       )
                     }
                     disabled={
-                      working
+                      working ||
+                      (application.source_type === "ZIP" &&
+                        application.source ===
+                          "ZIP_UPLOAD_PENDING")
                     }
                   >
                     Desplegar
                   </Button>
+                  {application.source_type === "ZIP" && (
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        chooseZipFile(
+                          application
+                        )
+                      }
+                      disabled={working}
+                    >
+                      {application.source ===
+                      "ZIP_UPLOAD_PENDING"
+                        ? "Subir ZIP"
+                        : "Cambiar ZIP"}
+                    </Button>
+                  )}
                   {application.source_type ===
                     "GIT_PRIVATE" && (
                       <Button
@@ -755,6 +982,13 @@ function ApplicationPanel({
           }
         />
       )}
+      <input
+        ref={zipUploadInput}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        onChange={handleZipFileChange}
+      />
     </section>
   );
 }

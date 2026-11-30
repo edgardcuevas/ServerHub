@@ -68,7 +68,8 @@ const {
 const {
     deployApplication,
     runContainerCommand,
-    generateDeployKey
+    generateDeployKey,
+    prepareZipUpload
 } = require(
     "./application.service"
 );
@@ -254,6 +255,12 @@ async function executeCommand(
         case "APP_GENERATE_DEPLOY_KEY":
 
     return await generateDeployKey(
+        command.payload || {}
+    );
+
+        case "APP_PREPARE_ZIP_UPLOAD":
+
+    return await prepareZipUpload(
         command.payload || {}
     );
 

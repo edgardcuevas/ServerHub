@@ -10,6 +10,7 @@ import assert
 import {
   applicationAction,
   createApplication,
+  createApplicationZipUpload,
   deployApplication,
   getApplicationCommandState,
   getApplicationEvents,
@@ -145,6 +146,35 @@ test("deployApplication y applicationAction usan rutas parametrizadas", async ()
   assert.equal(
     calls[1].url,
     `${BASE_URL}/api/server/12/apps/7/actions/restart`
+  );
+});
+
+test("createApplicationZipUpload usa el endpoint protegido y el comando de preparación", async () => {
+  const calls = [];
+  capture(calls);
+
+  await createApplicationZipUpload(
+    "admin-token",
+    "12",
+    "7",
+    99
+  );
+
+  assert.equal(
+    calls[0].url,
+    `${BASE_URL}/api/server/12/apps/7/zip-upload`
+  );
+  assert.equal(
+    calls[0].options.headers.get(
+      "X-CSRF-Token"
+    ),
+    CSRF
+  );
+  assert.deepEqual(
+    JSON.parse(calls[0].options.body),
+    {
+      prepareCommandId: 99
+    }
   );
 });
 

@@ -2,7 +2,8 @@ const SOURCE_TYPES =
     new Set([
         "IMAGE",
         "GIT",
-        "GIT_PRIVATE"
+        "GIT_PRIVATE",
+        "ZIP"
     ]);
 
 function isValidGitRepositoryUrl(value) {
@@ -73,6 +74,30 @@ function isValidPrivateGitRepositoryUrl(value) {
     );
 }
 
+function isValidApplicationZipPath(
+    value,
+    applicationId
+) {
+    if (
+        typeof value !== "string" ||
+        value.length > 2048 ||
+        value.includes("\0") ||
+        !Number.isSafeInteger(
+            Number(applicationId)
+        ) ||
+        Number(applicationId) < 1
+    ) {
+        return false;
+    }
+
+    const normalized =
+        value.replace(/\\/g, "/");
+
+    return normalized.endsWith(
+        `/.serverhub/app-uploads/app-${applicationId}/source.zip`
+    );
+}
+
 function isValidApplicationHealthcheck(value) {
     if (
         value === null ||
@@ -103,6 +128,7 @@ module.exports = {
     SOURCE_TYPES,
     isValidGitRepositoryUrl,
     isValidPrivateGitRepositoryUrl,
+    isValidApplicationZipPath,
     isValidGitBranch,
     isValidApplicationHealthcheck,
     getFailedApplicationDeploymentStatus

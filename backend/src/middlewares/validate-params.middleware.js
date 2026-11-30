@@ -8,7 +8,8 @@
 // Parametros de ruta que deben ser enteros.
 const PARAMETROS_ENTEROS = new Set([
     "id",
-    "commandId"
+    "commandId",
+    "applicationId"
 ]);
 
 const MENSAJE =
@@ -177,6 +178,10 @@ function validateIdParams() {
  * ya sin el prefijo /api/server del router. :transferId es UUID.
  */
 const ROUTAS_A_VALIDAR = [
+    "/:applicationId/deploy",
+    "/:applicationId/zip-upload",
+    "/:applicationId/actions/:action",
+    "/:applicationId/deployments",
     "/:id",
     "/:id/metrics",
     "/:id/latest",

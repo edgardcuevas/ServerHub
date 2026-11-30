@@ -134,14 +134,16 @@ límite de heap `--max-old-space-size=192` y URLs de respaldo con reintento.
 ### Fase 4 — Motor de despliegue Docker
 
 Implementado hasta ahora: base de datos, API, canal de comandos, panel
-administrativo, despliegue de imágenes públicas y build desde repositorios
-públicos de GitHub por HTTPS con `Dockerfile` en la raíz; también se admite
-GitHub privado por SSH mediante deploy keys Ed25519 de solo lectura generadas
-en el agente. La clave privada permanece en el servidor y se elimina al borrar
-la aplicación; el panel solo recibe y muestra la clave pública para registrarla
+administrativo, despliegue de imágenes públicas, build desde repositorios
+públicos de GitHub por HTTPS y privados por SSH mediante deploy keys Ed25519
+de solo lectura generadas en el agente, y despliegue desde ZIP subido desde el
+navegador. Git y ZIP requieren `Dockerfile` en la raíz. El ZIP tiene un límite
+de 100 MiB, se transfiere en streaming y se extrae con límites y validación de
+rutas. La clave privada permanece en el servidor y se elimina al borrar la
+aplicación; el panel solo recibe y muestra la clave pública para registrarla
 en GitHub. Los builds transmiten eventos de progreso y pueden esperar a que el
 healthcheck del nuevo contenedor esté saludable antes de sustituir el activo.
-ZIP, Compose, plantillas sin `Dockerfile` y dominio/TLS quedan pendientes.
+Compose, plantillas sin `Dockerfile` y dominio/TLS quedan pendientes.
 
 El corazón del PaaS. Entidad nueva: **aplicación**, no contenedor suelto.
 
