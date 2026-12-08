@@ -24,11 +24,43 @@ const {
         "../src/services/application.service"
     );
 const {
-    getApplicationZipUploadPaths
+    getApplicationZipUploadPaths,
+    assertApplicationZipUploadDirectory
 } =
     require(
         "../src/utils/application-zip.util"
     );
+
+test(
+    "la carpeta de subida ausente se considera inexistente",
+    () => {
+        const homeDirectory =
+            fs.mkdtempSync(
+                path.join(
+                    os.tmpdir(),
+                    "serverhub-zip-home-missing-"
+                )
+            );
+
+        try {
+            assert.equal(
+                assertApplicationZipUploadDirectory(
+                    322,
+                    homeDirectory
+                ),
+                false
+            );
+        } finally {
+            fs.rmSync(
+                homeDirectory,
+                {
+                    recursive: true,
+                    force: true
+                }
+            );
+        }
+    }
+);
 
 const VALID_ARCHIVE =
     "UEsDBBQAAAAIAA+5fF1RKl5qDgAAAAwAAAAKAAAARG9ja2VyZmlsZXML8vdVSMwpyMxL5QIAUEsDBBQAAAAIAA+5fF3kNs63FAAAABIAAAAMAAAAc3JjL2luZGV4LmpzS87PK87PSdXLyU/XUMrPVtLkAgBQSwECFAAUAAAACAAPuXxdUSpeag4AAAAMAAAACgAAAAAAAAAAAAAAgAEAAAAARG9ja2VyZmlsZVBLAQIUABQAAAAIAA+5fF3kNs63FAAAABIAAAAMAAAAAAAAAAAAAACAATYAAABzcmMvaW5kZXguanNQSwUGAAAAAAIAAgByAAAAdAAAAAAA";

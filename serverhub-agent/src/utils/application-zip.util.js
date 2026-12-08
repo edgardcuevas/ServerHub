@@ -108,16 +108,6 @@ function assertApplicationZipUploadDirectory(
     applicationId,
     homeDirectory = os.homedir()
 ) {
-    const paths =
-        getApplicationZipUploadPaths(
-            applicationId,
-            homeDirectory
-        );
-
-    if (!fs.existsSync(paths.directory)) {
-        return false;
-    }
-
     const realHome =
         fs.realpathSync(homeDirectory);
     let current =
@@ -133,8 +123,16 @@ function assertApplicationZipUploadDirectory(
                 current,
                 component
             );
-        const stats =
-            fs.lstatSync(current);
+        let stats;
+        try {
+            stats =
+                fs.lstatSync(current);
+        } catch (error) {
+            if (error.code === "ENOENT") {
+                return false;
+            }
+            throw error;
+        }
 
         if (
             stats.isSymbolicLink() ||
