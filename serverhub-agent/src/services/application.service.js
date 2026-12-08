@@ -13,7 +13,8 @@ const {
     isValidGitRepositoryUrl,
     isValidPrivateGitRepositoryUrl,
     isValidGitBranch,
-    isValidApplicationHealthcheck
+    isValidApplicationHealthcheck,
+    isValidApplicationCompose
 } = require(
     "../utils/application-source.util"
 );
@@ -606,6 +607,69 @@ async function deployImage(
     };
 }
 
+function generateNodeDockerfile(repository, payload) {
+    const packagePath =
+        path.join(repository, "package.json");
+
+    if (!fs.existsSync(packagePath)) {
+        return null;
+    }
+
+    let packageJson;
+    try {
+        packageJson =
+            JSON.parse(
+                fs.readFileSync(packagePath, "utf8")
+            );
+    } catch {
+        return null;
+    }
+
+    const dependencies = {
+        ...(packageJson.dependencies || {}),
+        ...(packageJson.devDependencies || {})
+    };
+    const scripts =
+        packageJson.scripts || {};
+    const isVite =
+        Boolean(dependencies.vite) ||
+        Boolean(scripts["build"]);
+    const port =
+        isVite
+            ? 3000
+            : Number(payload.internalPort) || 3000;
+
+    if (!payload.internalPort) {
+        payload.internalPort = port;
+    }
+
+    if (isVite) {
+        return [
+            "FROM node:20-alpine",
+            "WORKDIR /app",
+            "COPY package*.json ./",
+            "RUN npm ci",
+            "COPY . .",
+            "RUN npm run build",
+            "EXPOSE 3000",
+            "CMD [\"npm\", \"run\", \"preview\", \"--\", \"--host\", \"0.0.0.0\", \"--port\", \"3000\"]",
+            ""
+        ].join("\n");
+    }
+
+    return [
+        "FROM node:20-alpine",
+        "WORKDIR /app",
+        "COPY package*.json ./",
+        "RUN npm ci --omit=dev",
+        "COPY . .",
+        `ENV PORT=${port}`,
+        `EXPOSE ${port}`,
+        `CMD ${JSON.stringify(["npm", "start"])}`,
+        ""
+    ].join("\n");
+}
+
 async function buildFromGit(
     payload,
     reportEvent,
@@ -740,8 +804,24 @@ async function buildFromGit(
             !fs.existsSync(dockerfile) ||
             !fs.statSync(dockerfile).isFile()
         ) {
-            throw new Error(
-                "El repositorio no contiene un Dockerfile en su raíz"
+            const generated =
+                generateNodeDockerfile(
+                    repository,
+                    payload
+                );
+            if (!generated) {
+                throw new Error(
+                    "El repositorio no contiene un Dockerfile en su raíz ni una plantilla Node compatible"
+                );
+            }
+            fs.writeFileSync(
+                dockerfile,
+                generated,
+                "utf8"
+            );
+            reportEvent?.(
+                "stdout",
+                "No había Dockerfile; se generó una plantilla Node compatible"
             );
         }
 
@@ -902,8 +982,24 @@ async function buildFromZip(
             !fs.existsSync(dockerfile) ||
             !fs.statSync(dockerfile).isFile()
         ) {
-            throw new Error(
-                "El ZIP no contiene un Dockerfile en su raíz"
+            const generated =
+                generateNodeDockerfile(
+                    repository,
+                    payload
+                );
+            if (!generated) {
+                throw new Error(
+                    "El ZIP no contiene un Dockerfile en su raíz ni una plantilla Node compatible"
+                );
+            }
+            fs.writeFileSync(
+                dockerfile,
+                generated,
+                "utf8"
+            );
+            reportEvent?.(
+                "stdout",
+                "No había Dockerfile; se generó una plantilla Node compatible"
             );
         }
 
@@ -955,6 +1051,203 @@ async function buildFromZip(
     }
 }
 
+async function deployCompose(
+    payload,
+    reportEvent
+) {
+    if (
+        !isValidApplicationCompose(
+            payload.source
+        )
+    ) {
+        throw new Error(
+            "Docker Compose no es válido"
+        );
+    }
+
+    const workdir =
+        fs.mkdtempSync(
+            path.join(
+                os.tmpdir(),
+                "serverhub-compose-"
+            )
+        );
+
+    try {
+        const composeFile =
+            path.join(
+                workdir,
+                "docker-compose.yml"
+            );
+        const composeSource =
+            commandType === "APP_ROLLBACK"
+                ? payload.previousSource
+                : payload.source;
+        if (
+            commandType === "APP_ROLLBACK" &&
+            !isValidApplicationCompose(
+                composeSource
+            )
+        ) {
+            throw new Error(
+                "No existe una configuración Compose anterior disponible"
+            );
+        }
+        fs.writeFileSync(
+            composeFile,
+            composeSource,
+            "utf8"
+        );
+        const project =
+            `serverhub-app-${payload.applicationId}`;
+        const composeArgs =
+            [
+                "compose",
+                "-f",
+                composeFile,
+                "-p",
+                project
+            ];
+
+        await docker(
+            [
+                ...composeArgs,
+                "up",
+                "-d",
+                "--remove-orphans"
+            ],
+            reportEvent
+        );
+
+        const servicesResult =
+            await docker(
+                [
+                    ...composeArgs,
+                    "config",
+                    "--services"
+                ],
+                reportEvent
+            );
+        const service =
+            String(
+                servicesResult.stdout ||
+                    ""
+            )
+                .trim()
+                .split(/\s+/)
+                .find(Boolean);
+
+        if (!service) {
+            throw new Error(
+                "El Compose no declara ningún servicio"
+            );
+        }
+
+        const psResult =
+            await docker(
+                [
+                    ...composeArgs,
+                    "ps",
+                    "-q",
+                    service
+                ],
+                reportEvent
+            );
+        const containerId =
+            String(
+                psResult.stdout ||
+                    ""
+            )
+                .trim()
+                .split(/\s+/)[0];
+
+        if (!containerId) {
+            throw new Error(
+                "Docker Compose no inició el servicio"
+            );
+        }
+
+        if (
+            payload.containerName &&
+            payload.containerName !== containerId
+        ) {
+            if (
+                await dockerExists(
+                    payload.containerName
+                )
+            ) {
+                await docker(
+                    [
+                        "rm",
+                        "-f",
+                        payload.containerName
+                    ],
+                    reportEvent
+                );
+            }
+            await docker(
+                [
+                    "rename",
+                    containerId,
+                    payload.containerName
+                ],
+                reportEvent
+            );
+        }
+
+        await waitForContainer(
+            payload.containerName ||
+                containerId,
+            reportEvent
+        );
+
+        let route = null;
+        if (
+            payload.domain &&
+            payload.internalPort
+        ) {
+            route =
+                await caddy.applyRoute(
+                    {
+                        applicationId:
+                            payload.applicationId,
+                        domain:
+                            payload.domain,
+                        containerName:
+                            payload.containerName ||
+                                containerId,
+                        internalPort:
+                            payload.internalPort,
+                        previousContainerName:
+                            null
+                    },
+                    { reportEvent }
+                );
+        }
+
+        return {
+            log:
+                `Compose desplegado con el servicio ${service}`,
+            image:
+                null,
+            containerName:
+                payload.containerName ||
+                containerId,
+            previousContainerName:
+                null,
+            route
+        };
+    } finally {
+        fs.rmSync(
+            workdir,
+            {
+                recursive: true,
+                force: true
+            }
+        );
+    }
+}
+
 async function deployApplication(
     payload,
     reportEvent
@@ -989,6 +1282,15 @@ async function deployApplication(
         );
     }
 
+    if (
+        payload.sourceType === "COMPOSE"
+    ) {
+        return deployCompose(
+            payload,
+            reportEvent
+        );
+    }
+
     if (payload.sourceType !== "IMAGE") {
         throw new Error(
             "Esta fuente no está habilitada todavía"
@@ -1018,6 +1320,240 @@ async function runContainerCommand(
     const caddyDependencies =
         dependencies.caddyDependencies ||
         dependencies;
+
+    if (
+        payload.sourceType === "COMPOSE"
+    ) {
+        if (
+            !isValidApplicationCompose(
+                payload.source
+            )
+        ) {
+            throw new Error(
+                "Docker Compose no es válido"
+            );
+        }
+
+        const workdir =
+            fs.mkdtempSync(
+                path.join(
+                    os.tmpdir(),
+                    "serverhub-compose-command-"
+                )
+            );
+
+        try {
+            const composeFile =
+                path.join(
+                    workdir,
+                    "docker-compose.yml"
+                );
+            const composeSource =
+                commandType === "APP_ROLLBACK"
+                    ? payload.previousSource
+                    : payload.source;
+            if (
+                commandType === "APP_ROLLBACK" &&
+                !isValidApplicationCompose(
+                    composeSource
+                )
+            ) {
+                throw new Error(
+                    "No existe una configuración Compose anterior disponible"
+                );
+            }
+            fs.writeFileSync(
+                composeFile,
+                composeSource,
+                "utf8"
+            );
+            const composeArgs =
+                [
+                    "compose",
+                    "-f",
+                    composeFile,
+                    "-p",
+                    `serverhub-app-${payload.applicationId}`
+                ];
+            const action =
+                {
+                    APP_LOGS:
+                        ["logs", "--tail", "500"],
+                    APP_START:
+                        ["start"],
+                    APP_STOP:
+                        ["stop"],
+                    APP_RESTART:
+                        ["restart"],
+                    APP_REMOVE:
+                        ["down", "--remove-orphans"]
+                }[
+                    commandType
+                ];
+
+            if (!action) {
+                if (
+                    commandType !==
+                        "APP_ROLLBACK"
+                ) {
+                    throw new Error(
+                        "Acción Compose no válida"
+                    );
+                }
+            }
+
+            if (
+                commandType ===
+                    "APP_REMOVE" &&
+                payload.domain
+            ) {
+                await removeRoute(
+                    payload.applicationId,
+                    caddyDependencies
+                );
+            }
+
+            let composeAction =
+                action;
+            if (
+                commandType ===
+                    "APP_ROLLBACK"
+            ) {
+                composeAction =
+                    [
+                        "up",
+                        "-d",
+                        "--remove-orphans"
+                    ];
+            }
+
+            const result =
+                await docker(
+                    [
+                        ...composeArgs,
+                        ...composeAction
+                    ],
+                    reportEvent
+                );
+
+            let route = null;
+            if (
+                commandType ===
+                    "APP_ROLLBACK"
+            ) {
+                const servicesResult =
+                    await docker(
+                        [
+                            ...composeArgs,
+                            "config",
+                            "--services"
+                        ],
+                        reportEvent
+                    );
+                const service =
+                    String(
+                        servicesResult.stdout ||
+                            ""
+                    ).trim().split(/\s+/)[0];
+                const psResult =
+                    await docker(
+                        [
+                            ...composeArgs,
+                            "ps",
+                            "-q",
+                            service
+                        ],
+                        reportEvent
+                    );
+                const containerId =
+                    String(
+                        psResult.stdout ||
+                            ""
+                    ).trim().split(/\s+/)[0];
+                if (
+                    containerId &&
+                    payload.containerName &&
+                    containerId !== payload.containerName &&
+                    !(await dockerExists(
+                        payload.containerName
+                    ))
+                ) {
+                    await docker(
+                        [
+                            "rename",
+                            containerId,
+                            payload.containerName
+                        ],
+                        reportEvent
+                    );
+                }
+                await waitForContainer(
+                    payload.containerName ||
+                        containerId,
+                    reportEvent
+                );
+            }
+
+            if (
+                commandType ===
+                    "APP_ROLLBACK" &&
+                payload.domain &&
+                payload.internalPort
+            ) {
+                route =
+                    await applyRoute(
+                        {
+                            applicationId:
+                                payload.applicationId,
+                            domain:
+                                payload.domain,
+                            containerName:
+                                payload.containerName,
+                            internalPort:
+                                payload.internalPort,
+                            previousContainerName:
+                                null
+                        },
+                        caddyDependencies
+                    );
+            }
+
+            if (
+                commandType ===
+                    "APP_REMOVE"
+            ) {
+                removeDeployKey(
+                    payload.applicationId
+                );
+                removeApplicationZipUpload(
+                    payload.applicationId
+                );
+            }
+
+            return {
+                log:
+                    commandType === "APP_LOGS"
+                        ? result.stdout
+                        : commandType === "APP_ROLLBACK"
+                            ? "Rollback de Docker Compose aplicado"
+                            : `Docker Compose ${commandType} ejecutado`,
+                route,
+                previousSource:
+                    commandType ===
+                        "APP_ROLLBACK"
+                        ? composeSource
+                        : null
+            };
+        } finally {
+            fs.rmSync(
+                workdir,
+                {
+                    recursive: true,
+                    force: true
+                }
+            );
+        }
+    }
 
     if (
         commandType ===
@@ -1209,6 +1745,7 @@ async function runContainerCommand(
 
 module.exports = {
     deployApplication,
+    deployCompose,
     deployImage,
     runContainerCommand,
     buildFromGit,

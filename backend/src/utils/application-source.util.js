@@ -3,7 +3,8 @@ const SOURCE_TYPES =
         "IMAGE",
         "GIT",
         "GIT_PRIVATE",
-        "ZIP"
+        "ZIP",
+        "COMPOSE"
     ]);
 
 function isValidGitRepositoryUrl(value) {
@@ -114,6 +115,16 @@ function isValidApplicationHealthcheck(value) {
     );
 }
 
+function isValidApplicationCompose(value) {
+    return (
+        typeof value === "string" &&
+        value.trim().length >= 20 &&
+        value.length <= 64 * 1024 &&
+        !/[\0]/.test(value) &&
+        /^(\s*)(?:services\s*:)/m.test(value)
+    );
+}
+
 function getFailedApplicationDeploymentStatus(
     previousStatus
 ) {
@@ -131,5 +142,6 @@ module.exports = {
     isValidApplicationZipPath,
     isValidGitBranch,
     isValidApplicationHealthcheck,
+    isValidApplicationCompose,
     getFailedApplicationDeploymentStatus
 };

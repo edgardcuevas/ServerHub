@@ -591,19 +591,26 @@ Los canales aceptan `type` `email`, `webhook` o `telegram`. En la respuesta, el 
 Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT`, `PREPARE_SERVER`, `APP_DEPLOY`, `APP_GENERATE_DEPLOY_KEY`, `APP_PREPARE_ZIP_UPLOAD`, `APP_LOGS`, `APP_START`, `APP_STOP`, `APP_RESTART`, `APP_ROLLBACK` y `APP_REMOVE`.
 
 La Fase 4 permite crear aplicaciones desde una imagen Docker, repositorios
-de GitHub públicos (HTTPS) y privados (SSH), o un ZIP subido desde el equipo
-local. El ZIP admite hasta 100 MiB y debe incluir un `Dockerfile` en la raíz;
-la extracción rechaza rutas peligrosas, enlaces simbólicos, archivos
-duplicados y archivos excesivos. Los repositorios Git también requieren un
-`Dockerfile` en la raíz. Se puede definir un healthcheck opcional; al
+de GitHub públicos (HTTPS) y privados (SSH), ZIP o texto Docker Compose.
+El ZIP admite hasta 100 MiB y debe incluir un `Dockerfile` en la raíz o
+`package.json` compatible con la plantilla Node; la extracción rechaza rutas
+peligrosas, enlaces simbólicos, archivos duplicados y archivos excesivos.
+Los repositorios Git también generan una plantilla Node cuando falta el
+Dockerfile y contienen `package.json`. Compose valida una sección `services`
+de hasta 64 KiB y usa el primer servicio para el enrutado. Se puede definir
+un healthcheck opcional; al
 redesplegar, el agente espera a que el contenedor nuevo esté saludable antes
 de sustituir el activo. Para privados, genera una deploy key desde el panel,
 registra en GitHub la clave pública como solo lectura y después despliega; la
 clave privada permanece en el agente y se borra al eliminar la aplicación.
 El agente construye la imagen y reporta el progreso por eventos.
+El panel permite iniciar, parar, reiniciar y hacer rollback; para Compose el
+rollback vuelve a desplegar el último Compose ejecutado correctamente.
+Las variables cifradas y los volúmenes se pueden reemplazar completos desde
+los editores del panel y se aplican en el siguiente despliegue.
 Para habilitar la función, aplica manualmente
 `backend/migrations/20261128_phase4_applications.sql` antes de iniciar el
-backend. Compose y plantillas automáticas aún no están disponibles.
+backend.
 
 ## 11. Interfaz frontend
 

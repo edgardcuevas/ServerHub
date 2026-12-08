@@ -118,6 +118,50 @@ async function setApplicationDomain(req, res) {
     }
 }
 
+async function replaceApplicationEnv(req, res) {
+    try {
+        const result =
+            await applicationService
+                .replaceApplicationEnv(
+                    req.user.id,
+                    req.params.id,
+                    req.params.applicationId,
+                    req.body?.env
+                );
+        return res.json({
+            success: true,
+            ...result
+        });
+    } catch (error) {
+        return responderError(
+            res,
+            error
+        );
+    }
+}
+
+async function replaceApplicationVolumes(req, res) {
+    try {
+        const result =
+            await applicationService
+                .replaceApplicationVolumes(
+                    req.user.id,
+                    req.params.id,
+                    req.params.applicationId,
+                    req.body?.volumes
+                );
+        return res.json({
+            success: true,
+            ...result
+        });
+    } catch (error) {
+        return responderError(
+            res,
+            error
+        );
+    }
+}
+
 async function applicationAction(req, res) {
     const action =
         req.params.action
@@ -193,6 +237,8 @@ module.exports = {
     deployApplication,
     createZipUpload,
     setApplicationDomain,
+    replaceApplicationEnv,
+    replaceApplicationVolumes,
     applicationAction,
     getDeployments
 };

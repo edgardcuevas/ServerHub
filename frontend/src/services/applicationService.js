@@ -121,6 +121,52 @@ export function setApplicationDomain(
   );
 }
 
+export function replaceApplicationEnv(
+  adminToken,
+  serverId,
+  applicationId,
+  env
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps/${applicationId}/env`,
+    {
+      method: "PUT",
+      headers:
+        adminHeaders(
+          adminToken,
+          true
+        ),
+      body:
+        JSON.stringify({
+          env
+        })
+    }
+  );
+}
+
+export function replaceApplicationVolumes(
+  adminToken,
+  serverId,
+  applicationId,
+  volumes
+) {
+  return apiFetch(
+    `/api/server/${serverId}/apps/${applicationId}/volumes`,
+    {
+      method: "PUT",
+      headers:
+        adminHeaders(
+          adminToken,
+          true
+        ),
+      body:
+        JSON.stringify({
+          volumes
+        })
+    }
+  );
+}
+
 export function getApplicationDeployments(
   adminToken,
   serverId,

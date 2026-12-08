@@ -107,7 +107,13 @@ sin shell y limitado al protocolo requerido; el checkout temporal se elimina
 al terminar. Las líneas de build y de `docker logs` se consultan mediante el
 canal de eventos cada dos segundos.
 
-Compose y generación de plantillas todavía no están habilitados. El
+Docker Compose acepta un fichero válido con sección `services` de hasta
+64 KiB y lo despliega mediante `docker compose` con un proyecto aislado.
+`APP_ROLLBACK` busca el último Compose completado distinto del activo y lo
+ejecuta de nuevo. Las variables y volúmenes se reemplazan mediante rutas
+administrativas dedicadas y quedan disponibles en la siguiente ejecución.
+Los repositorios y ZIP de Node pueden generar temporalmente un Dockerfile
+para Express o Vite cuando no existe uno. El
 enrutado de dominios con Caddy y TLS automático ya está disponible. La migración
 `20261128_phase4_applications.sql` debe aplicarse manualmente antes de usar
 estas rutas.

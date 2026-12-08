@@ -24,7 +24,9 @@ const {
     deployApplication,
     createZipUpload,
     applicationAction,
-    getDeployments
+    getDeployments,
+    replaceApplicationEnv,
+    replaceApplicationVolumes
 } = require(
     "../controllers/application.controller"
 );
@@ -67,10 +69,17 @@ router.put(
 );
 
 router.put(
-    "/:applicationId/domain",
+    "/:applicationId/env",
     authenticate,
     requireAdminSession,
-    setApplicationDomain
+    replaceApplicationEnv
+);
+
+router.put(
+    "/:applicationId/volumes",
+    authenticate,
+    requireAdminSession,
+    replaceApplicationVolumes
 );
 
 router.post(

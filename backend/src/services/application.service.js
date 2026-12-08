@@ -20,6 +20,7 @@ const {
     isValidApplicationZipPath,
     isValidGitBranch,
     isValidApplicationHealthcheck,
+    isValidApplicationCompose,
     getFailedApplicationDeploymentStatus
 } = require(
     "../utils/application-source.util"
@@ -247,7 +248,17 @@ function validateSource(
     if (!SOURCE_TYPES.has(sourceType)) {
         throw httpError(
             400,
-            "La fuente debe ser una imagen Docker, un repositorio público o privado de GitHub, o un ZIP"
+            "La fuente debe ser una imagen Docker, un repositorio público o privado de GitHub, un ZIP o Docker Compose"
+        );
+    }
+
+    if (
+        sourceType === "COMPOSE" &&
+        !isValidApplicationCompose(source)
+    ) {
+        throw httpError(
+            400,
+            "Docker Compose debe incluir una sección services: y tener un máximo de 64 KiB"
         );
     }
 
@@ -316,7 +327,19 @@ async function listApplications(userId, serverId) {
             [serverId, userId]
         );
 
-    return result.rows;
+    return await Promise.all(
+        result.rows.map(async (application) => ({
+            ...application,
+            env:
+                await getEnvPayload(
+                    application.id
+                ),
+            volumes:
+                await getVolumePayload(
+                    application.id
+                )
+        }))
+    );
 }
 
 async function getApplication(userId, serverId, applicationId) {
@@ -896,6 +919,35 @@ async function sendApplicationCommand(
         );
     }
 
+    let previousSource = null;
+    if (
+        commandType === "APP_ROLLBACK"
+    ) {
+        if (
+            application.source_type === "COMPOSE"
+        ) {
+            const previous =
+                await pool.query(
+                    `
+                    SELECT source
+                    FROM deployments
+                    WHERE application_id = $1
+                    AND status = 'COMPLETED'
+                    AND source_type = 'COMPOSE'
+                    AND source <> $2
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT 1
+                    `,
+                    [
+                        application.id,
+                        application.source
+                    ]
+                );
+            previousSource =
+                previous.rows[0]?.source || null;
+        }
+    }
+
     const command =
         await commandService.createCommand(
             agent.id,
@@ -903,6 +955,11 @@ async function sendApplicationCommand(
             {
                 applicationId:
                     application.id,
+                sourceType:
+                    application.source_type,
+                source:
+                    application.source,
+                previousSource,
                 containerName:
                     application.container_name,
                 previousContainerName:
@@ -957,6 +1014,199 @@ async function sendApplicationCommand(
         commandId:
             command.id,
         status
+    };
+}
+
+async function replaceApplicationEnv(
+    userId,
+    serverId,
+    applicationId,
+    envInput
+) {
+    await getApplication(
+        userId,
+        serverId,
+        applicationId
+    );
+
+    if (
+        envInput === null ||
+        typeof envInput !== "object" ||
+        Array.isArray(envInput)
+    ) {
+        throw httpError(
+            400,
+            "Las variables de entorno deben enviarse como un objeto"
+        );
+    }
+
+    const client =
+        await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+        await client.query(
+            `
+            DELETE FROM env_vars
+            WHERE application_id = $1
+            `,
+            [applicationId]
+        );
+
+        for (
+            const [key, value]
+            of Object.entries(envInput)
+        ) {
+            if (
+                !/^[A-Za-z_][A-Za-z0-9_]*$/.test(
+                    key
+                )
+            ) {
+                throw httpError(
+                    400,
+                    `Variable de entorno no válida: ${key}`
+                );
+            }
+
+            const secret =
+                encryptValue(
+                    String(value)
+                );
+            await client.query(
+                `
+                INSERT INTO env_vars
+                (
+                    application_id,
+                    key,
+                    encrypted_value,
+                    iv,
+                    auth_tag
+                )
+                VALUES ($1,$2,$3,$4,$5)
+                `,
+                [
+                    applicationId,
+                    key,
+                    secret.encryptedValue,
+                    secret.iv,
+                    secret.authTag
+                ]
+            );
+        }
+
+        await client.query("COMMIT");
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    await createAuditLog(
+        userId,
+        "APPLICATION_ENV_UPDATED",
+        `Variables de entorno actualizadas para la aplicación ${applicationId}`,
+        { serverId, applicationId }
+    );
+
+    return {
+        applicationId,
+        env:
+            await getEnvPayload(
+                applicationId
+            )
+    };
+}
+
+async function replaceApplicationVolumes(
+    userId,
+    serverId,
+    applicationId,
+    volumesInput
+) {
+    await getApplication(
+        userId,
+        serverId,
+        applicationId
+    );
+
+    if (!Array.isArray(volumesInput)) {
+        throw httpError(
+            400,
+            "Los volúmenes deben enviarse como una lista"
+        );
+    }
+
+    const client =
+        await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+        await client.query(
+            `
+            DELETE FROM app_volumes
+            WHERE application_id = $1
+            `,
+            [applicationId]
+        );
+
+        for (
+            const volume
+            of volumesInput
+        ) {
+            if (
+                typeof volume.containerPath !== "string" ||
+                volume.containerPath.trim() === ""
+            ) {
+                throw httpError(
+                    400,
+                    "Toda ruta de volumen debe tener containerPath"
+                );
+            }
+
+            await client.query(
+                `
+                INSERT INTO app_volumes
+                (
+                    application_id,
+                    host_path,
+                    volume_name,
+                    container_path,
+                    read_only
+                )
+                VALUES ($1,$2,$3,$4,$5)
+                `,
+                [
+                    applicationId,
+                    volume.hostPath || null,
+                    volume.volumeName || null,
+                    volume.containerPath.trim(),
+                    Boolean(volume.readOnly)
+                ]
+            );
+        }
+
+        await client.query("COMMIT");
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    await createAuditLog(
+        userId,
+        "APPLICATION_VOLUMES_UPDATED",
+        `Volúmenes actualizados para la aplicación ${applicationId}`,
+        { serverId, applicationId }
+    );
+
+    return {
+        applicationId,
+        volumes:
+            await getVolumePayload(
+                applicationId
+            )
     };
 }
 
@@ -1440,10 +1690,18 @@ async function handleCommandCompletion(command) {
         command.command_type ===
             "APP_ROLLBACK"
     ) {
+        const previousSource =
+            command.payload?.previousSource;
         await pool.query(
             `
             UPDATE applications
             SET status = $2,
+                source =
+                    CASE
+                        WHEN $3::boolean
+                            THEN $4
+                        ELSE source
+                    END,
                 previous_container_name = NULL,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = $1
@@ -1452,7 +1710,12 @@ async function handleCommandCompletion(command) {
                 applicationId,
                 successful
                     ? "RUNNING"
-                    : "FAILED"
+                    : "FAILED",
+                Boolean(
+                    successful &&
+                    previousSource
+                ),
+                previousSource
             ]
         );
 
@@ -1581,6 +1844,8 @@ module.exports = {
     sendApplicationCommand,
     createApplicationZipUpload,
     setApplicationDomain,
+    replaceApplicationEnv,
+    replaceApplicationVolumes,
     handleZipUploadCompletion,
     getApplicationDeployments,
     handleCommandCompletion

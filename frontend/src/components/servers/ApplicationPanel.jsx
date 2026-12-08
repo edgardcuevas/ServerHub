@@ -9,6 +9,8 @@ import {
   createApplicationZipUpload,
   setApplicationDomain,
   deployApplication,
+  replaceApplicationEnv,
+  replaceApplicationVolumes,
   getApplicationCommandState,
   getApplications,
   getApplicationEvents,
@@ -88,6 +90,10 @@ function ApplicationPanel({
     useState("");
   const [domainEditor, setDomainEditor] =
     useState(null);
+  const [envEditor, setEnvEditor] =
+    useState(null);
+  const [volumeEditor, setVolumeEditor] =
+    useState(null);
   const [logs, setLogs] =
     useState([]);
   const zipUploadInput =
@@ -103,7 +109,8 @@ function ApplicationPanel({
       internalPort: "",
       domain: "",
       memoryLimit: "",
-      healthcheck: ""
+      healthcheck: "",
+      compose: ""
     });
 
   async function load() {
@@ -405,7 +412,9 @@ function ApplicationPanel({
             source:
               sourceType === "ZIP"
                 ? null
-                : form.source,
+                : sourceType === "COMPOSE"
+                  ? form.compose
+                  : form.source,
             branch:
               form.branch || null,
             internalPort:
@@ -438,7 +447,8 @@ function ApplicationPanel({
         internalPort: "",
         domain: "",
         memoryLimit: "",
-        healthcheck: ""
+        healthcheck: "",
+        compose: ""
       });
       setZipFile(null);
       await load();
@@ -604,7 +614,8 @@ function ApplicationPanel({
                     sourceType:
                       event.target.value,
                     source: "",
-                    branch: ""
+                    branch: "",
+                    compose: ""
                   });
                   setZipFile(null);
                 }
@@ -622,9 +633,33 @@ function ApplicationPanel({
               <option value="ZIP">
                 Archivo ZIP local
               </option>
+              <option value="COMPOSE">
+                Docker Compose
+              </option>
             </select>
           </label>
-          {form.sourceType === "ZIP" ? (
+          {form.sourceType === "COMPOSE" ? (
+            <label>
+              docker-compose.yml
+              <textarea
+                value={form.compose}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    compose:
+                      event.target.value
+                  })
+                }
+                required
+                maxLength={65536}
+                rows={12}
+                placeholder={"services:\n  web:\n    image: nginx:alpine\n    expose:\n      - \"80\""}
+              />
+              <small>
+                Se usa el primer servicio declarado para el dominio.
+              </small>
+            </label>
+          ) : form.sourceType === "ZIP" ? (
             <label>
               Archivo ZIP (máx. 100 MiB)
               <input
@@ -820,6 +855,8 @@ function ApplicationPanel({
                       "ZIP_UPLOAD_PENDING"
                       ? "ZIP pendiente de subir"
                       : "ZIP cargado"
+                    : application.source_type === "COMPOSE"
+                      ? "Docker Compose"
                     : application.source}
                 </code>
                 {application.domain && (
@@ -913,6 +950,83 @@ function ApplicationPanel({
                     }
                   >
                     Reiniciar
+                  </Button>
+                  {application.status === "STOPPED" && (
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        action(
+                          application,
+                          "start"
+                        )
+                      }
+                      disabled={working}
+                    >
+                      Iniciar
+                    </Button>
+                  )}
+                  {application.status === "RUNNING" && (
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        action(
+                          application,
+                          "stop"
+                        )
+                      }
+                      disabled={working}
+                    >
+                      Parar
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      action(
+                        application,
+                        "rollback"
+                      )
+                    }
+                    disabled={
+                      working ||
+                      application.status === "CREATED"
+                    }
+                  >
+                    Rollback
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      setEnvEditor({
+                        application,
+                        value:
+                          JSON.stringify(
+                            application.env || {},
+                            null,
+                            2
+                          )
+                      })
+                    }
+                    disabled={working}
+                  >
+                    Variables
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      setVolumeEditor({
+                        application,
+                        value:
+                          JSON.stringify(
+                            application.volumes || [],
+                            null,
+                            2
+                          )
+                      })
+                    }
+                    disabled={working}
+                  >
+                    Volúmenes
                   </Button>
                   <Button
                     variant="danger"
@@ -1074,6 +1188,134 @@ function ApplicationPanel({
               variant="ghost"
               onClick={() =>
                 setDomainEditor(null)
+              }
+              disabled={working}
+            >
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
+      {envEditor && (
+        <div className="app-domain-editor">
+          <h4>Variables de entorno de {envEditor.application.name}</h4>
+          <textarea
+            value={envEditor.value}
+            onChange={(event) =>
+              setEnvEditor({
+                ...envEditor,
+                value: event.target.value
+              })
+            }
+            rows={10}
+            placeholder={'{"PORT":"3000"}'}
+          />
+          <small>
+            Objeto JSON. Cada clave debe empezar por una letra o guion bajo.
+          </small>
+          <div className="app-domain-editor__actions">
+            <Button
+              onClick={async () => {
+                setWorking(true);
+                try {
+                  const env =
+                    JSON.parse(
+                      envEditor.value ||
+                        "{}"
+                    );
+                  await replaceApplicationEnv(
+                    adminToken,
+                    serverId,
+                    envEditor.application.id,
+                    env
+                  );
+                  setEnvEditor(null);
+                  await load();
+                  showToast(
+                    "Variables actualizadas"
+                  );
+                } catch (failure) {
+                  showToast(
+                    failure.message ||
+                      "JSON o variables no válidas",
+                    "danger"
+                  );
+                } finally {
+                  setWorking(false);
+                }
+              }}
+              disabled={working}
+            >
+              Guardar
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setEnvEditor(null)
+              }
+              disabled={working}
+            >
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
+      {volumeEditor && (
+        <div className="app-domain-editor">
+          <h4>Volúmenes de {volumeEditor.application.name}</h4>
+          <textarea
+            value={volumeEditor.value}
+            onChange={(event) =>
+              setVolumeEditor({
+                ...volumeEditor,
+                value: event.target.value
+              })
+            }
+            rows={10}
+            placeholder={'[{"volumeName":"app-data","containerPath":"/data","readOnly":false}]'}
+          />
+          <small>
+            Lista JSON. Usa hostPath o volumeName y containerPath.
+          </small>
+          <div className="app-domain-editor__actions">
+            <Button
+              onClick={async () => {
+                setWorking(true);
+                try {
+                  const volumes =
+                    JSON.parse(
+                      volumeEditor.value ||
+                        "[]"
+                    );
+                  await replaceApplicationVolumes(
+                    adminToken,
+                    serverId,
+                    volumeEditor.application.id,
+                    volumes
+                  );
+                  setVolumeEditor(null);
+                  await load();
+                  showToast(
+                    "Volúmenes actualizados"
+                  );
+                } catch (failure) {
+                  showToast(
+                    failure.message ||
+                      "JSON o volúmenes no válidos",
+                    "danger"
+                  );
+                } finally {
+                  setWorking(false);
+                }
+              }}
+              disabled={working}
+            >
+              Guardar
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setVolumeEditor(null)
               }
               disabled={working}
             >

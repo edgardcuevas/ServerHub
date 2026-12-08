@@ -143,7 +143,12 @@ rutas. La clave privada permanece en el servidor y se elimina al borrar la
 aplicación; el panel solo recibe y muestra la clave pública para registrarla
 en GitHub. Los builds transmiten eventos de progreso y pueden esperar a que el
 healthcheck del nuevo contenedor esté saludable antes de sustituir el activo.
-Compose y plantillas sin `Dockerfile` quedan pendientes. El enrutado por dominio con Caddy y TLS automático ya está disponible.
+Docker Compose con texto `docker-compose.yml` validado y proyectos aislados ya está disponible.
+Los repositorios y ZIP de Node pueden generar una plantilla temporal Express o Vite cuando
+no existe `Dockerfile`. El enrutado por dominio con Caddy y TLS automático ya está disponible.
+El panel admite iniciar, parar, reiniciar y rollback; Compose conserva el último texto
+desplegado correctamente para restaurarlo. Las variables cifradas y los volúmenes tienen
+editores JSON de reemplazo completo.
 
 El corazón del PaaS. Entidad nueva: **aplicación**, no contenedor suelto.
 

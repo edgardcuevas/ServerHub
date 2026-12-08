@@ -12,6 +12,7 @@ const path =
 const {
     deployApplication,
     deployImage,
+    runContainerCommand,
     buildFromGit,
     generateDeployKey,
     waitForContainer
@@ -23,10 +24,51 @@ const {
     isValidGitBranch,
     isValidGitRepositoryUrl,
     isValidPrivateGitRepositoryUrl,
-    isValidApplicationHealthcheck
+    isValidApplicationHealthcheck,
+    isValidApplicationCompose
 } =
     require(
         "../src/utils/application-source.util"
+    );
+
+    test(
+        "rechaza Compose sin la sección services",
+        () => {
+            assert.equal(
+                isValidApplicationCompose(
+                    "version: '3'\nweb:\n  image: nginx"
+                ),
+                false
+            );
+            assert.equal(
+                isValidApplicationCompose(
+                    "services:\n  web:\n    image: nginx"
+                ),
+                true
+            );
+        }
+    );
+
+    test(
+        "rollback Compose exige una configuración anterior",
+        async () => {
+            await assert.rejects(
+                runContainerCommand(
+                    {
+                        applicationId: 77,
+                        sourceType: "COMPOSE",
+                        source:
+                            "services:\n  web:\n    image: nginx",
+                        previousSource: null,
+                        containerName:
+                            "serverhub-demo"
+                    },
+                    "APP_ROLLBACK",
+                    () => {}
+                ),
+                /configuración Compose anterior/
+            );
+        }
     );
 
     test(

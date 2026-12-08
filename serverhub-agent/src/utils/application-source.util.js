@@ -78,9 +78,20 @@ function isValidApplicationHealthcheck(value) {
     );
 }
 
+function isValidApplicationCompose(value) {
+    return (
+        typeof value === "string" &&
+        value.trim().length >= 20 &&
+        value.length <= 64 * 1024 &&
+        !/[\0]/.test(value) &&
+        /^(\s*)(?:services\s*:)/m.test(value)
+    );
+}
+
 module.exports = {
     isValidGitRepositoryUrl,
     isValidPrivateGitRepositoryUrl,
     isValidGitBranch,
-    isValidApplicationHealthcheck
+    isValidApplicationHealthcheck,
+    isValidApplicationCompose
 };

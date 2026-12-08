@@ -10,6 +10,7 @@ const {
     isValidPrivateGitRepositoryUrl,
     isValidApplicationZipPath,
     isValidApplicationHealthcheck,
+    isValidApplicationCompose,
     getFailedApplicationDeploymentStatus
 } = require(
     "../../../src/utils/application-source.util"
@@ -20,7 +21,31 @@ test(
     () => {
         assert.deepEqual(
             [...SOURCE_TYPES],
-            ["IMAGE", "GIT", "GIT_PRIVATE", "ZIP"]
+            ["IMAGE", "GIT", "GIT_PRIVATE", "ZIP", "COMPOSE"]
+        );
+    }
+);
+
+test(
+    "valida únicamente Compose con servicios y tamaño acotado",
+    () => {
+        assert.equal(
+            isValidApplicationCompose(
+                "services:\n  web:\n    image: nginx:alpine"
+            ),
+            true
+        );
+        assert.equal(
+            isValidApplicationCompose(
+                "version: '3'\nweb:\n  image: nginx"
+            ),
+            false
+        );
+        assert.equal(
+            isValidApplicationCompose(
+                "services:\n  web:\n    image: nginx\0"
+            ),
+            false
         );
     }
 );
