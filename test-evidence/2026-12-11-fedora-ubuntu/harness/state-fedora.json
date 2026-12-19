@@ -1,0 +1,14 @@
+{
+    "label": "fedora",
+    "email": "fedora.lab-mxo46yvs-47d9cc@serverhub.test",
+    "password": "LabPass12345a",
+    "adminPassword": "AdminLab2026!",
+    "serverId": 33,
+    "serverName": "Fedora Server 45 VM (pruebas reales)",
+    "registrationKey": "SHUB-CE8B25D0F83C09572C9A7209A76C555B",
+    "apiGuest": "http://10.0.2.2:3000",
+    "installCommand": "curl -fsSL http://10.0.2.2:3000/api/agent/install.sh | sudo bash -s -- --api-url http://10.0.2.2:3000 --registration-key SHUB-CE8B25D0F83C09572C9A7209A76C555B",
+    "createdAt": "2026-12-15T03:01:00.179Z",
+    "agentVersion": "1.1.9",
+    "agentId": 26
+}

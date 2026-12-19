@@ -10,7 +10,8 @@ const {
     createApplication,
     deployApplication,
     createApplicationZipUpload,
-    handleZipUploadCompletion
+    handleZipUploadCompletion,
+    handleCommandCompletion
 } =
     require(
         "../../../src/services/application.service"
@@ -386,5 +387,84 @@ test(
         } finally {
             pool.query = originalQuery;
         }
+    }
+);
+
+test(
+    "APP_STOP completado persiste el estado STOPPED",
+    async () => {
+        const originalQuery =
+            pool.query;
+        const llamadas = [];
+
+        pool.query =
+            async (sql, params = []) => {
+                llamadas.push({
+                    sql: String(sql),
+                    params
+                });
+                return { rows: [], rowCount: 0 };
+            };
+
+        try {
+            await handleCommandCompletion({
+                id: 1,
+                command_type: "APP_STOP",
+                status: "COMPLETED",
+                payload: { applicationId: 7 },
+                result: {}
+            });
+        } finally {
+            pool.query = originalQuery;
+        }
+
+        const update = llamadas.find(
+            c =>
+                c.sql.includes("UPDATE applications") &&
+                c.sql.includes("status = $2")
+        );
+
+        assert.ok(update, "debe actualizar applications");
+        assert.equal(update.params[0], 7);
+        assert.equal(update.params[1], "STOPPED");
+    }
+);
+
+test(
+    "APP_START completado persiste el estado RUNNING",
+    async () => {
+        const originalQuery =
+            pool.query;
+        const llamadas = [];
+
+        pool.query =
+            async (sql, params = []) => {
+                llamadas.push({
+                    sql: String(sql),
+                    params
+                });
+                return { rows: [], rowCount: 0 };
+            };
+
+        try {
+            await handleCommandCompletion({
+                id: 2,
+                command_type: "APP_START",
+                status: "COMPLETED",
+                payload: { applicationId: 8 },
+                result: {}
+            });
+        } finally {
+            pool.query = originalQuery;
+        }
+
+        const update = llamadas.find(
+            c =>
+                c.sql.includes("UPDATE applications") &&
+                c.sql.includes("status = $2")
+        );
+
+        assert.ok(update, "debe actualizar applications");
+        assert.equal(update.params[1], "RUNNING");
     }
 );

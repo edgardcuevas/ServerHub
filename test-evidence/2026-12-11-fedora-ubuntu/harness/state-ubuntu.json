@@ -1,0 +1,14 @@
+{
+    "label": "ubuntu",
+    "email": "ubuntu.lab-mxjpvpjr-a6135b@serverhub.test",
+    "password": "LabPass12345a",
+    "adminPassword": "AdminLab2026!",
+    "serverId": 32,
+    "serverName": "Ubuntu 26.04 VM (pruebas reales)",
+    "registrationKey": "SHUB-FD8087CEE4A8731A437D6095E51323BC",
+    "apiGuest": "http://10.0.2.2:3000",
+    "installCommand": "curl -fsSL http://10.0.2.2:3000/api/agent/install.sh | sudo bash -s -- --api-url http://10.0.2.2:3000 --registration-key SHUB-FD8087CEE4A8731A437D6095E51323BC",
+    "createdAt": "2026-12-12T01:09:15.382Z",
+    "agentVersion": "1.1.8",
+    "agentId": 25
+}

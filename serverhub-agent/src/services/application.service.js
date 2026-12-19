@@ -231,12 +231,31 @@ function removeDeployKey(
     );
 }
 
-async function docker(args, reportEvent) {
+const DOCKER_TIMEOUT_MS =
+    20 * 60 * 1000;
+
+/*
+ * `docker build` compila dentro del servidor: un `npm ci` + `npm run build`
+ * en un servidor modesto puede pasar de 20 minutos. El limite se sube a una
+ * hora y se puede ajustar por entorno sin publicar otra version.
+ */
+const DOCKER_BUILD_TIMEOUT_MS =
+    (Number(
+        process.env.SERVERHUB_DOCKER_BUILD_TIMEOUT_MS
+    ) ||
+        60 * 60 * 1000);
+
+async function docker(
+    args,
+    reportEvent,
+    {
+        timeoutMs = DOCKER_TIMEOUT_MS
+    } = {}
+) {
     return ejecutarConProgreso({
         comando: "docker",
         args,
-        timeoutMs:
-            20 * 60 * 1000,
+        timeoutMs,
         onLine:
             (stream, line) =>
                 reportEvent?.(
@@ -841,7 +860,11 @@ async function buildFromGit(
                         dockerfile,
                         repository
                     ],
-                    reportEvent
+                    reportEvent,
+                    {
+                        timeoutMs:
+                            DOCKER_BUILD_TIMEOUT_MS
+                    }
                 );
             });
 
@@ -1019,7 +1042,11 @@ async function buildFromZip(
                         dockerfile,
                         repository
                     ],
-                    reportEvent
+                    reportEvent,
+                    {
+                        timeoutMs:
+                            DOCKER_BUILD_TIMEOUT_MS
+                    }
                 );
             });
 
@@ -1079,18 +1106,18 @@ async function deployCompose(
                 workdir,
                 "docker-compose.yml"
             );
+        // El despliegue normal usa la fuente actual. El rollback de
+        // Compose se ejecuta en runContainerCommand (APP_ROLLBACK) y
+        // no pasa por aqui.
         const composeSource =
-            commandType === "APP_ROLLBACK"
-                ? payload.previousSource
-                : payload.source;
+            payload.source;
         if (
-            commandType === "APP_ROLLBACK" &&
             !isValidApplicationCompose(
                 composeSource
             )
         ) {
             throw new Error(
-                "No existe una configuración Compose anterior disponible"
+                "Docker Compose no es válido"
             );
         }
         fs.writeFileSync(
@@ -1754,5 +1781,6 @@ module.exports = {
     removeApplicationZipUpload,
     generateDeployKey,
     getDeployKeyPaths,
-    waitForContainer
+    waitForContainer,
+    DOCKER_BUILD_TIMEOUT_MS
 };

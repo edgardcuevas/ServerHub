@@ -1,0 +1,86 @@
+[
+  {
+    "id": "C1a",
+    "descripcion": "crear aplicacion Compose V1",
+    "ok": true,
+    "detalle": "{\"success\":true,\"application\":{\"id\":23,\"server_id\":33,\"agent_id\":27,\"name\":\"labcmp449586\",\"source_type\":\"COMPOSE\",\"source\":\"services:\\n  web:\\n    image: nginx:alpine\",\"branch\":null,\"image\":null,\"inte"
+  },
+  {
+    "id": "C1b",
+    "descripcion": "desplegar Compose V1",
+    "ok": true,
+    "detalle": "COMPLETED"
+  },
+  {
+    "id": "C1c",
+    "descripcion": "contenedor V1 en ejecucion",
+    "ok": true,
+    "detalle": "nginx:alpine caddy:2-alpine "
+  },
+  {
+    "id": "C2",
+    "descripcion": "logs de Compose disponibles",
+    "ok": true,
+    "detalle": "estado=COMPLETED bytes=1692"
+  },
+  {
+    "id": "C3a",
+    "descripcion": "parar Compose",
+    "ok": true,
+    "detalle": "cmd=COMPLETED estado=STOPPED"
+  },
+  {
+    "id": "C3b",
+    "descripcion": "iniciar Compose",
+    "ok": true,
+    "detalle": "cmd=COMPLETED estado=RUNNING"
+  },
+  {
+    "id": "C3c",
+    "descripcion": "reiniciar Compose",
+    "ok": true,
+    "detalle": "cmd=COMPLETED estado=RUNNING"
+  },
+  {
+    "id": "C4",
+    "descripcion": "desplegar Compose V2",
+    "ok": true,
+    "detalle": "cmd=COMPLETED estado=RUNNING httpd:alpine caddy:2-alpine "
+  },
+  {
+    "id": "C5",
+    "descripcion": "rollback Compose V2 -> V1",
+    "ok": true,
+    "detalle": "cmd=COMPLETED estado=RUNNING nginx:alpine caddy:2-alpine "
+  },
+  {
+    "id": "C6",
+    "descripcion": "rollback sin version previa falla de forma explicita",
+    "ok": true,
+    "detalle": "cmd=FAILED estado=FAILED"
+  },
+  {
+    "id": "C7a",
+    "descripcion": "desplegar version sana con healthcheck",
+    "ok": true,
+    "detalle": "RUNNING"
+  },
+  {
+    "id": "C7b",
+    "descripcion": "healthcheck fallido no tumba la version sana",
+    "ok": true,
+    "detalle": "cmd=FAILED contenedor=true"
+  },
+  {
+    "id": "C8a",
+    "descripcion": "Compose invalido rechazado al crear",
+    "ok": true,
+    "detalle": "{\"success\":false,\"message\":\"Docker Compose debe incluir una sección services: y tener un máximo de 64 KiB\"}"
+  },
+  {
+    "id": "C8b",
+    "descripcion": "Compose invalido falla en el agente sin exito falso",
+    "ok": true,
+    "detalle": "FAILED"
+  }
+]

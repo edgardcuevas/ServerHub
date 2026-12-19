@@ -26,7 +26,9 @@ TimeoutStopSec=20
 # Endurecimiento compatible con la administración total.
 # No se usan ProtectSystem, ProtectHome ni PrivateTmp: bloquearían
 # la gestión de archivos, servicios y procesos del servidor.
-NoNewPrivileges=yes
+# Tampoco NoNewPrivileges: con SELinux en Enforcing impide la
+# transición a rpm_script_t y todos los scriptlets de los RPM
+# fallan con código 127, rompiendo instalaciones y actualizaciones.
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

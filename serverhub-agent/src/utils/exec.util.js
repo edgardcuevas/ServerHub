@@ -14,6 +14,20 @@ const {
  */
 const MAX_SALIDA_RETENIDA = 64 * 1024;
 
+/** Texto legible del limite aplicado ("90 s", "20 min"). */
+function formatearLimite(timeoutMs) {
+
+    const minutos =
+        Math.round(timeoutMs / 60000);
+
+    if (minutos >= 1) {
+        return `${minutos} min`;
+    }
+
+    return `${Math.max(1, Math.round(timeoutMs / 1000))} s`;
+
+}
+
 function ejecutarConProgreso({
     comando,
     args = [],
@@ -165,7 +179,7 @@ function ejecutarConProgreso({
             if (agotado) {
 
                 const error = new Error(
-                    `Tiempo de espera agotado ejecutando ${comando}`
+                    `Tiempo de espera agotado tras ${formatearLimite(timeoutMs)} ejecutando ${comando}`
                 );
 
                 error.timedOut = true;
@@ -202,5 +216,6 @@ function ejecutarConProgreso({
 }
 
 module.exports = {
-    ejecutarConProgreso
+    ejecutarConProgreso,
+    formatearLimite
 };

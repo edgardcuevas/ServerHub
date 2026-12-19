@@ -477,24 +477,29 @@ test("docker se instala con el repositorio oficial", async () => {
   let instalado = false;
 
   const exec = crearExec((clave) => {
-    if (clave === "docker --version") {
+    const normalizada = clave.replace(
+      " -o APT::Sandbox::User=root",
+      ""
+    );
+
+    if (normalizada === "docker --version") {
       return fallo("docker: not found", 127);
     }
 
-    if (clave === "docker compose version") {
+    if (normalizada === "docker compose version") {
       return instalado
         ? "Docker Compose version v2.29.0"
         : fallo("docker: not found", 127);
     }
 
     if (
-      clave === "install -m 0755 -d /etc/apt/keyrings" ||
-      clave.startsWith("curl -fsSL ") ||
-      clave === "chmod a+r /etc/apt/keyrings/docker.asc" ||
-      clave === "apt-get update" ||
-      clave.startsWith("apt-get install -y")
+      normalizada === "install -m 0755 -d /etc/apt/keyrings" ||
+      normalizada.startsWith("curl -fsSL ") ||
+      normalizada === "chmod a+r /etc/apt/keyrings/docker.asc" ||
+      normalizada === "apt-get update" ||
+      normalizada.startsWith("apt-get install -y")
     ) {
-      if (clave.startsWith("apt-get install -y")) {
+      if (normalizada.startsWith("apt-get install -y")) {
         instalado = true;
       }
 
@@ -769,6 +774,213 @@ test("docker-service habilita, arranca y comprueba el demonio", async () => {
     "systemctl start docker",
     "docker info"
   ]);
+});
+
+test("docker-service activa SELinux en daemon.json y reinicia Docker", async () => {
+  const hechos = hechosBase({ selinux: "enforcing" });
+  const escritos = [];
+
+  const exec = crearExec((clave) => {
+    if (
+      clave === "systemctl enable docker" ||
+      clave === "systemctl restart docker" ||
+      clave === "docker info"
+    ) {
+      return "";
+    }
+
+    if (clave === "docker info --format {{json .SecurityOptions}}") {
+      return '["name=seccomp","name=selinux"]';
+    }
+
+    throw new Error(`inesperado: ${clave}`);
+  });
+
+  const resultado = await ejecutarPasoPreparacion(
+    "docker-service",
+    {
+      sistema: sistemaUbuntu(),
+      preflight: hechos,
+      ejecutar: exec,
+      dependencias: {
+        existeRuta: async () => false,
+        leerArchivo: async () => {
+          throw new Error("no debe leerse");
+        },
+        escribirArchivo: async (ruta, contenido, modo) => {
+          escritos.push({ ruta, contenido, modo });
+        }
+      }
+    }
+  );
+
+  assert.equal(resultado.summary.activo, true);
+  assert.equal(resultado.summary.selinux, true);
+  assert.equal(escritos.length, 1);
+  assert.equal(escritos[0].ruta, "/etc/docker/daemon.json");
+  assert.equal(escritos[0].modo, 0o644);
+  assert.deepEqual(JSON.parse(escritos[0].contenido), {
+    "selinux-enabled": true
+  });
+  assert.deepEqual(exec.llamadas, [
+    "systemctl enable docker",
+    "systemctl restart docker",
+    "docker info",
+    "docker info --format {{json .SecurityOptions}}"
+  ]);
+});
+
+test("docker-service fusiona daemon.json y no reinicia si SELinux ya está", async () => {
+  const hechos = hechosBase({ selinux: "enforcing" });
+  const escritos = [];
+
+  const exec = crearExec((clave) => {
+    if (
+      clave === "systemctl enable docker" ||
+      clave === "systemctl start docker" ||
+      clave === "docker info"
+    ) {
+      return "";
+    }
+
+    if (clave === "docker info --format {{json .SecurityOptions}}") {
+      return '["name=selinux"]';
+    }
+
+    throw new Error(`inesperado: ${clave}`);
+  });
+
+  const resultado = await ejecutarPasoPreparacion(
+    "docker-service",
+    {
+      sistema: sistemaUbuntu(),
+      preflight: hechos,
+      ejecutar: exec,
+      dependencias: {
+        existeRuta: async () => true,
+        leerArchivo: async () =>
+          '{\n  "log-driver": "journald",\n  "selinux-enabled": true\n}\n',
+        escribirArchivo: async (ruta, contenido) => {
+          escritos.push({ ruta, contenido });
+        }
+      }
+    }
+  );
+
+  assert.equal(resultado.summary.selinux, true);
+  assert.equal(escritos.length, 0);
+  assert.deepEqual(exec.llamadas, [
+    "systemctl enable docker",
+    "systemctl start docker",
+    "docker info",
+    "docker info --format {{json .SecurityOptions}}"
+  ]);
+});
+
+test("docker-service fusiona claves existentes sin perderlas", async () => {
+  const hechos = hechosBase({ selinux: "enforcing" });
+  const escritos = [];
+
+  const exec = crearExec((clave) => {
+    if (
+      clave === "systemctl enable docker" ||
+      clave === "systemctl restart docker" ||
+      clave === "docker info"
+    ) {
+      return "";
+    }
+
+    if (clave === "docker info --format {{json .SecurityOptions}}") {
+      return '["name=selinux"]';
+    }
+
+    throw new Error(`inesperado: ${clave}`);
+  });
+
+  await ejecutarPasoPreparacion(
+    "docker-service",
+    {
+      sistema: sistemaUbuntu(),
+      preflight: hechos,
+      ejecutar: exec,
+      dependencias: {
+        existeRuta: async () => true,
+        leerArchivo: async () => '{"log-driver":"journald"}',
+        escribirArchivo: async (ruta, contenido) => {
+          escritos.push({ ruta, contenido });
+        }
+      }
+    }
+  );
+
+  assert.equal(escritos.length, 1);
+  assert.deepEqual(JSON.parse(escritos[0].contenido), {
+    "log-driver": "journald",
+    "selinux-enabled": true
+  });
+});
+
+test("docker-service rechaza daemon.json inválido sin ejecutar nada", async () => {
+  const hechos = hechosBase({ selinux: "enforcing" });
+  const exec = crearExec(() => {
+    throw new Error("no debe ejecutarse");
+  });
+
+  await assert.rejects(
+    () =>
+      ejecutarPasoPreparacion(
+        "docker-service",
+        {
+          sistema: sistemaUbuntu(),
+          preflight: hechos,
+          ejecutar: exec,
+          dependencias: {
+            existeRuta: async () => true,
+            leerArchivo: async () => "{ roto",
+            escribirArchivo: async () => {}
+          }
+        }
+      ),
+    (error) => error.code === "docker_config_invalido"
+  );
+
+  assert.equal(exec.llamadas.length, 0);
+});
+
+test("docker-service falla si Enforcing no se refleja en Docker", async () => {
+  const hechos = hechosBase({ selinux: "enforcing" });
+  const exec = crearExec((clave) => {
+    if (
+      clave === "systemctl enable docker" ||
+      clave === "systemctl restart docker" ||
+      clave === "docker info"
+    ) {
+      return "";
+    }
+
+    if (clave === "docker info --format {{json .SecurityOptions}}") {
+      return '["name=seccomp,profile=builtin"]';
+    }
+
+    throw new Error(`inesperado: ${clave}`);
+  });
+
+  await assert.rejects(
+    () =>
+      ejecutarPasoPreparacion(
+        "docker-service",
+        {
+          sistema: sistemaUbuntu(),
+          preflight: hechos,
+          ejecutar: exec,
+          dependencias: {
+            existeRuta: async () => false,
+            escribirArchivo: async () => {}
+          }
+        }
+      ),
+    (error) => error.code === "docker_sin_selinux"
+  );
 });
 
 test("un paso desconocido no se ejecuta", async () => {

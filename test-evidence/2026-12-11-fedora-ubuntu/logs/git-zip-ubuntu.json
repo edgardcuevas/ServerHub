@@ -1,0 +1,80 @@
+[
+  {
+    "id": "G3",
+    "descripcion": "URL Git no valida rechazada al crear",
+    "ok": true,
+    "detalle": "{\"success\":false,\"message\":\"El repositorio debe ser una URL HTTPS pública de GitHub sin credenciales\"}"
+  },
+  {
+    "id": "G1a",
+    "descripcion": "crear aplicacion GIT con Dockerfile",
+    "ok": true,
+    "detalle": "reutilizada app 11 labgitdf149905 (https://github.com/docker/welcome-to-docker)"
+  },
+  {
+    "id": "G1b",
+    "descripcion": "clonar, construir y arrancar repo publico",
+    "ok": true,
+    "detalle": "estado=RUNNING despliegue=COMPLETED serverhub-labgitdf149905 serverhub-app-11:build-1797216146252"
+  },
+  {
+    "id": "G2a",
+    "descripcion": "crear aplicacion GIT sin Dockerfile",
+    "ok": true,
+    "detalle": "{\"success\":true,\"application\":{\"id\":12,\"server_id\":32,\"agent_id\":25,\"name\":\"labgitnd400813\",\"source_type\":\"GIT\",\"source\":\"https://github.com/heroku/node-js-getting-started\",\"branch\":null,\"image\":null,"
+  },
+  {
+    "id": "G2b",
+    "descripcion": "plantilla Node generada y contenedor arriba",
+    "ok": true,
+    "detalle": "cmd=COMPLETED estado=RUNNING"
+  },
+  {
+    "id": "G4",
+    "descripcion": "repositorio privado con deploy key de solo lectura",
+    "ok": false,
+    "detalle": "PENDIENTE: sin acceso a un repositorio privado real; clave generada pero no verificada"
+  },
+  {
+    "id": "Z1a",
+    "descripcion": "crear aplicacion ZIP",
+    "ok": true,
+    "detalle": "{\"success\":true,\"application\":{\"id\":14,\"server_id\":32,\"agent_id\":25,\"name\":\"labzipdf645303\",\"source_type\":\"ZIP\",\"source\":\"ZIP_UPLOAD_PENDING\",\"branch\":null,\"image\":null,\"internal_port\":80,\"status\":\"CR"
+  },
+  {
+    "id": "Z1b",
+    "descripcion": "subir ZIP por el flujo prepare-zip",
+    "ok": true,
+    "detalle": "upload=200 source=/root/.serverhub/app-uploads/app-14/source.zip"
+  },
+  {
+    "id": "Z1c",
+    "descripcion": "ZIP con Dockerfile desplegado",
+    "ok": true,
+    "detalle": "cmd=COMPLETED estado=RUNNING"
+  },
+  {
+    "id": "Z2a",
+    "descripcion": "subir ZIP Node",
+    "ok": true,
+    "detalle": "upload=200 source=/root/.serverhub/app-uploads/app-15/source.zip"
+  },
+  {
+    "id": "Z2b",
+    "descripcion": "ZIP sin Dockerfile usa plantilla Node",
+    "ok": true,
+    "detalle": "cmd=COMPLETED estado=RUNNING"
+  },
+  {
+    "id": "Z3",
+    "descripcion": "ZIP sin Dockerfile ni package.json falla con mensaje claro",
+    "ok": true,
+    "detalle": "cmd=FAILED {\"error\":\"El ZIP no contiene un Dockerfile en su raíz ni una plantilla Node compatible\"}"
+  },
+  {
+    "id": "Z4",
+    "descripcion": "ZIP corrupto falla sin exito falso",
+    "ok": true,
+    "detalle": "cmd=FAILED {\"error\":\"End of central directory record signature not found. Either not a zip file, or file is truncated.\"}"
+  }
+]

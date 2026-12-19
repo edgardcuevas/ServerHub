@@ -1,0 +1,92 @@
+[
+  {
+    "id": "A1a",
+    "descripcion": "crear aplicacion IMAGE",
+    "ok": true,
+    "detalle": "{\"success\":true,\"application\":{\"id\":4,\"server_id\":32,\"agent_id\":23,\"name\":\"labimg324720\",\"source_type\":\"IMAGE\",\"source\":\"nginx:alpine\",\"branch\":null,\"image\":\"nginx:alpine\",\"internal_port\":80,\"status\":"
+  },
+  {
+    "id": "A1b",
+    "descripcion": "desplegar aplicacion IMAGE",
+    "ok": true,
+    "detalle": "201 {\"success\":true,\"applicationId\":4,\"commandId\":605,\"status\":\"DEPLOYING\"}"
+  },
+  {
+    "id": "A1c",
+    "descripcion": "aplicacion queda RUNNING",
+    "ok": true,
+    "detalle": "RUNNING"
+  },
+  {
+    "id": "A1d",
+    "descripcion": "contenedor real presente",
+    "ok": true,
+    "detalle": "serverhub-labimg324720\nserverhub-caddy"
+  },
+  {
+    "id": "A2a",
+    "descripcion": "comando de logs completa",
+    "ok": true,
+    "detalle": "COMPLETED"
+  },
+  {
+    "id": "A2b",
+    "descripcion": "historial de despliegues guardado",
+    "ok": true,
+    "detalle": "deployments=1"
+  },
+  {
+    "id": "A3",
+    "descripcion": "parar desde el panel",
+    "ok": true,
+    "detalle": "estado=STOPPED contenedor=false"
+  },
+  {
+    "id": "A4",
+    "descripcion": "iniciar desde el panel",
+    "ok": true,
+    "detalle": "RUNNING"
+  },
+  {
+    "id": "A5",
+    "descripcion": "reiniciar y volver a RUNNING",
+    "ok": true,
+    "detalle": "RUNNING"
+  },
+  {
+    "id": "A6a",
+    "descripcion": "guardar variables de entorno",
+    "ok": true,
+    "detalle": "{\"success\":true,\"applicationId\":\"4\",\"env\":{\"LAB_FLAG\":\"valor-de-prueba\",\"OTRA\":\"dos\"}}"
+  },
+  {
+    "id": "A6b",
+    "descripcion": "variables dentro del contenedor",
+    "ok": true,
+    "detalle": "LAB_FLAG=valor-de-prueba"
+  },
+  {
+    "id": "A7a",
+    "descripcion": "guardar volumen nombrado",
+    "ok": true,
+    "detalle": "{\"success\":true,\"applicationId\":\"4\",\"volumes\":[{\"hostPath\":null,\"volumeName\":\"labdata-labimg324720\",\"containerPath\":\"/data\",\"readOnly\":false}]}"
+  },
+  {
+    "id": "A7b",
+    "descripcion": "datos sobreviven al redespliegue",
+    "ok": true,
+    "detalle": "persistente"
+  },
+  {
+    "id": "A8",
+    "descripcion": "quitar variable y volumen se aplica",
+    "ok": true,
+    "detalle": "estado=RUNNING env=false mount=false"
+  },
+  {
+    "id": "A9",
+    "descripcion": "eliminar aplicacion",
+    "ok": true,
+    "detalle": "status=202"
+  }
+]

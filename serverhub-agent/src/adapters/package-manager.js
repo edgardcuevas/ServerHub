@@ -4,6 +4,27 @@ const {
     "../utils/command.util"
 );
 
+/*
+ * Las actualizaciones e instalaciones de paquetes descargan cientos de MB.
+ * Con un espejo lento superan los 20 minutos del limite por defecto (visto
+ * con dnf en Fedora: 561 MB a ~110 KiB/s). Se les da una hora, ajustable por
+ * entorno sin publicar otra version.
+ */
+const PAQUETES_TIMEOUT_MS =
+    (Number(
+        process.env.SERVERHUB_PACKAGE_TIMEOUT_MS
+    ) ||
+        60 * 60 * 1000);
+
+function comandoPaquete(ficha) {
+
+    return crearComando({
+        timeoutMs: PAQUETES_TIMEOUT_MS,
+        ...ficha
+    });
+
+}
+
 /**
  * Familias donde el agente sabe instalar con un gestor conocido.
  * El resto se rechaza en el preflight en vez de intentar comandos
@@ -53,6 +74,17 @@ const PAQUETES_DOCKER = [
     "docker-compose-plugin"
 ];
 
+/*
+ * En Ubuntu 24.04+ apt intenta bajar privilegios al usuario _apt y en
+ * el servicio puede fallar con EPERM ("seteuid 42 failed"). Fijar la
+ * sandbox de apt a root deja la actualizacion funcionando con el mismo
+ * resultado que el gestor interactivo.
+ */
+const OPCIONES_APT_ROOT = [
+    "-o",
+    "APT::Sandbox::User=root"
+];
+
 /**
  * Traduce la arquitectura de Node a la que espera el repositorio.
  */
@@ -92,17 +124,17 @@ function crearPlanActualizacion(family) {
     if (gestor === "apt") {
 
         return [
-            crearComando({
+            comandoPaquete({
                 id: "apt-update",
                 descripcion: "Actualizar índice de paquetes",
                 comando: "apt-get",
-                args: ["update"],
+                args: ["update", ...OPCIONES_APT_ROOT],
                 env: {
                     DEBIAN_FRONTEND:
                         "noninteractive"
                 }
             }),
-            crearComando({
+            comandoPaquete({
                 id: "apt-upgrade",
                 descripcion: "Actualizar paquetes instalados",
                 comando: "apt-get",
@@ -112,6 +144,7 @@ function crearPlanActualizacion(family) {
                     "Dpkg::Options::=--force-confdef",
                     "-o",
                     "Dpkg::Options::=--force-confold",
+                    ...OPCIONES_APT_ROOT,
                     "upgrade"
                 ],
                 env: {
@@ -127,7 +160,7 @@ function crearPlanActualizacion(family) {
     if (gestor === "dnf") {
 
         return [
-            crearComando({
+            comandoPaquete({
                 id: "dnf-upgrade",
                 descripcion: "Actualizar paquetes instalados",
                 comando: "dnf",
@@ -169,9 +202,33 @@ function dockerOperativo({
 
 }
 
+/**
+ * Fedora 41+ usa dnf5, donde config-manager ya no acepta --add-repo:
+ * la sintaxis es `dnf config-manager addrepo --from-repofile=<url>`
+ * y el subcomando lo aporta dnf5-plugins. dnf4 (Fedora <= 40,
+ * Rocky/Alma/CentOS/RHEL) mantiene --add-repo con dnf-plugins-core.
+ */
+function usaDnf5(family, codename, release) {
+
+    if (family !== "fedora") {
+        return false;
+    }
+
+    // systeminformation devuelve release="45" y codename="Forty Five"
+    // en Fedora; se acepta codename numerico para pruebas y llamadas
+    // directas, y release como fuente principal en ejecucion real.
+    const version =
+        Number.parseInt(release, 10) ||
+        Number.parseInt(codename, 10);
+
+    return Number.isFinite(version) && version >= 41;
+
+}
+
 function crearPlanDocker({
     family,
     codename,
+    release,
     architecture
 }) {
 
@@ -227,7 +284,7 @@ function crearPlanDocker({
                     `${codename} stable\n`
             },
             pasos: [
-                crearComando({
+                comandoPaquete({
                     descripcion:
                         "Instalar dependencias del repositorio",
                     comando: "apt-get",
@@ -236,14 +293,15 @@ function crearPlanDocker({
                         "-y",
                         "ca-certificates",
                         "curl",
-                        "gnupg"
+                        "gnupg",
+                        ...OPCIONES_APT_ROOT
                     ],
                     env: {
                         DEBIAN_FRONTEND:
                             "noninteractive"
                     }
                 }),
-                crearComando({
+                comandoPaquete({
                     descripcion:
                         "Crear directorio de llaves APT",
                     comando: "install",
@@ -254,7 +312,7 @@ function crearPlanDocker({
                         "/etc/apt/keyrings"
                     ]
                 }),
-                crearComando({
+                comandoPaquete({
                     descripcion:
                         "Descargar llave oficial de Docker",
                     comando: "curl",
@@ -265,7 +323,7 @@ function crearPlanDocker({
                         clave
                     ]
                 }),
-                crearComando({
+                comandoPaquete({
                     descripcion:
                         "Hacer legible la llave de Docker",
                     comando: "chmod",
@@ -274,18 +332,18 @@ function crearPlanDocker({
                         clave
                     ]
                 }),
-                crearComando({
+                comandoPaquete({
                     id: "apt-update-docker",
                     descripcion:
                         "Actualizar índice tras añadir Docker",
                     comando: "apt-get",
-                    args: ["update"],
+                    args: ["update", ...OPCIONES_APT_ROOT],
                     env: {
                         DEBIAN_FRONTEND:
                             "noninteractive"
                     }
                 }),
-                crearComando({
+                comandoPaquete({
                     id: "apt-install-docker",
                     descripcion:
                         "Instalar Docker CE y Compose",
@@ -293,7 +351,8 @@ function crearPlanDocker({
                     args: [
                         "install",
                         "-y",
-                        ...PAQUETES_DOCKER
+                        ...PAQUETES_DOCKER,
+                        ...OPCIONES_APT_ROOT
                     ],
                     env: {
                         DEBIAN_FRONTEND:
@@ -305,32 +364,46 @@ function crearPlanDocker({
 
     }
 
+    const dnf5 =
+        usaDnf5(family, codename, release);
+
+    const repoDocker =
+        `https://download.docker.com/linux/${distro}/docker-ce.repo`;
+
     return {
         soportado: true,
         motivo: null,
         archivoRepo: null,
         pasos: [
-            crearComando({
+            comandoPaquete({
                 descripcion:
                     "Instalar soporte de repositorios DNF",
                 comando: "dnf",
                 args: [
                     "-y",
                     "install",
-                    "dnf-plugins-core"
+                    dnf5
+                        ? "dnf5-plugins"
+                        : "dnf-plugins-core"
                 ]
             }),
-            crearComando({
+            comandoPaquete({
                 descripcion:
                     "Añadir repositorio oficial de Docker",
                 comando: "dnf",
-                args: [
-                    "config-manager",
-                    "--add-repo",
-                    `https://download.docker.com/linux/${distro}/docker-ce.repo`
-                ]
+                args: dnf5
+                    ? [
+                        "config-manager",
+                        "addrepo",
+                        `--from-repofile=${repoDocker}`
+                    ]
+                    : [
+                        "config-manager",
+                        "--add-repo",
+                        repoDocker
+                    ]
             }),
-            crearComando({
+            comandoPaquete({
                 id: "dnf-install-docker",
                 descripcion:
                     "Instalar Docker CE y Compose",

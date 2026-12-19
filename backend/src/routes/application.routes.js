@@ -1,7 +1,12 @@
 const express =
     require("express");
 const router =
-    express.Router();
+    express.Router({
+        // Las rutas se montan en /api/server/:id/apps. Sin mergeParams
+        // el router no recibe :id y req.params.id queda undefined, con
+        // lo que la sesion administrativa (y el serverId) se pierden.
+        mergeParams: true
+    });
 
 const {
     authenticate
@@ -25,6 +30,7 @@ const {
     createZipUpload,
     applicationAction,
     getDeployments,
+    setApplicationDomain,
     replaceApplicationEnv,
     replaceApplicationVolumes
 } = require(

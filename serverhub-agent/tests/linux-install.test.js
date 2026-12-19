@@ -175,7 +175,6 @@ test(
         const unidad = leer(RUTA_UNIDAD);
 
         for (const directiva of [
-            "NoNewPrivileges=yes",
             "ProtectKernelTunables=yes",
             "ProtectKernelModules=yes",
             "ProtectControlGroups=yes",
@@ -193,6 +192,10 @@ test(
         }
 
         for (const prohibida of [
+            // Con SELinux en Enforcing, NoNewPrivileges impide la
+            // transición a rpm_script_t y los scriptlets de los RPM
+            // fallan con código 127 (visto en Fedora 45).
+            "NoNewPrivileges=yes",
             "ProtectSystem=strict",
             "ProtectHome=yes",
             "PrivateTmp=yes"

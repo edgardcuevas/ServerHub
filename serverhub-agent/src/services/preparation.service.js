@@ -63,6 +63,11 @@ const {
 const RUTA_BASE = "/opt/serverhub";
 const USUARIO_DESPLIEGUE = "deploy";
 
+// Docker CE arranca con SELinux desactivado por defecto (al menos en
+// Fedora 45): sin esta clave el host queda Enforcing pero los
+// contenedores corren unconfined y los volumenes no se etiquetan.
+const RUTA_DAEMON_DOCKER = "/etc/docker/daemon.json";
+
 const RAM_MINIMA_BYTES =
     1024 * 1024 * 1024;
 
@@ -1239,6 +1244,7 @@ async function ejecutarPasoDocker(
         packageManager.crearPlanDocker({
             family: sistema.family,
             codename: sistema.codename,
+            release: sistema.release,
             architecture:
                 sistema.architecture
         });
@@ -1304,9 +1310,114 @@ function esperar(ms) {
 
 }
 
+function fusionarSelinuxDocker(contenido) {
+
+    const texto =
+        String(contenido || "").trim();
+
+    let config = {};
+
+    if (texto) {
+
+        try {
+
+            config = JSON.parse(texto);
+
+        } catch {
+
+            throw errorPreparacion(
+                "docker_config_invalido",
+                "El archivo /etc/docker/daemon.json no es JSON válido; no se modifica"
+            );
+
+        }
+
+        if (
+            !config ||
+            typeof config !== "object" ||
+            Array.isArray(config)
+        ) {
+
+            throw errorPreparacion(
+                "docker_config_invalido",
+                "El archivo /etc/docker/daemon.json debe contener un objeto JSON"
+            );
+
+        }
+
+    }
+
+    if (config["selinux-enabled"] === true) {
+
+        return {
+            cambiada: false,
+            contenido: texto ? `${texto}\n` : null
+        };
+
+    }
+
+    return {
+        cambiada: true,
+        contenido:
+            JSON.stringify(
+                {
+                    ...config,
+                    "selinux-enabled": true
+                },
+                null,
+                2
+            ) + "\n"
+    };
+
+}
+
 async function ejecutarPasoDockerService(
-    exec
+    exec,
+    ctx,
+    hechos = {}
 ) {
+
+    const aplicarSelinux =
+        hechos.selinux === "enforcing";
+
+    let reiniciarDocker = false;
+
+    if (aplicarSelinux) {
+
+        const deps =
+            ctx &&
+            ctx.dependencias
+                ? ctx.dependencias
+                : dependenciasPorDefecto();
+
+        const existe =
+            await deps.existeRuta(
+                RUTA_DAEMON_DOCKER
+            );
+
+        const contenido =
+            existe
+                ? await deps.leerArchivo(
+                    RUTA_DAEMON_DOCKER
+                )
+                : "";
+
+        const fusion =
+            fusionarSelinuxDocker(contenido);
+
+        if (fusion.cambiada) {
+
+            await deps.escribirArchivo(
+                RUTA_DAEMON_DOCKER,
+                fusion.contenido,
+                0o644
+            );
+
+            reiniciarDocker = true;
+
+        }
+
+    }
 
     await exec(
         crearComando({
@@ -1320,10 +1431,19 @@ async function ejecutarPasoDockerService(
 
     await exec(
         crearComando({
-            id: "systemctl-start-docker",
-            descripcion: "Arrancar Docker",
+            id: reiniciarDocker
+                ? "systemctl-restart-docker"
+                : "systemctl-start-docker",
+            descripcion: reiniciarDocker
+                ? "Reiniciar Docker para aplicar SELinux"
+                : "Arrancar Docker",
             comando: "systemctl",
-            args: ["start", "docker"]
+            args: [
+                reiniciarDocker
+                    ? "restart"
+                    : "start",
+                "docker"
+            ]
         })
     );
 
@@ -1362,9 +1482,43 @@ async function ejecutarPasoDockerService(
 
     }
 
+    if (aplicarSelinux) {
+
+        const seguridad =
+            await intentar(
+                exec,
+                crearComando({
+                    comando: "docker",
+                    args: [
+                        "info",
+                        "--format",
+                        "{{json .SecurityOptions}}"
+                    ],
+                    silencioso: true,
+                    timeoutMs: 15000
+                })
+            );
+
+        if (
+            !seguridad.ok ||
+            !/selinux/i.test(seguridad.stdout)
+        ) {
+
+            throw errorPreparacion(
+                "docker_sin_selinux",
+                "Docker no quedó con soporte SELinux activo pese a estar en Enforcing"
+            );
+
+        }
+
+    }
+
     return {
         summary: {
-            activo: true
+            activo: true,
+            ...(aplicarSelinux
+                ? { selinux: true }
+                : {})
         }
     };
 
@@ -1761,7 +1915,9 @@ async function ejecutarPasoPreparacion(
 
             resultado =
                 await ejecutarPasoDockerService(
-                    exec
+                    exec,
+                    ctx,
+                    hechos
                 );
 
             break;

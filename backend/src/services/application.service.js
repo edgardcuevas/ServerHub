@@ -648,10 +648,14 @@ async function createApplication(
         await client.query("COMMIT");
 
         await createAuditLog(
-            userId,
             "APPLICATION_CREATED",
-            `Aplicación ${name} creada en servidor ${serverId}`,
-            { serverId, applicationId: application.id }
+            {
+                userId,
+                serverId,
+                applicationId:
+                    application.id,
+                name
+            }
         );
 
         return application;
@@ -1103,10 +1107,12 @@ async function replaceApplicationEnv(
     }
 
     await createAuditLog(
-        userId,
         "APPLICATION_ENV_UPDATED",
-        `Variables de entorno actualizadas para la aplicación ${applicationId}`,
-        { serverId, applicationId }
+        {
+            userId,
+            serverId,
+            applicationId
+        }
     );
 
     return {
@@ -1195,10 +1201,12 @@ async function replaceApplicationVolumes(
     }
 
     await createAuditLog(
-        userId,
         "APPLICATION_VOLUMES_UPDATED",
-        `Volúmenes actualizados para la aplicación ${applicationId}`,
-        { serverId, applicationId }
+        {
+            userId,
+            serverId,
+            applicationId
+        }
     );
 
     return {
@@ -1789,6 +1797,7 @@ async function handleCommandCompletion(command) {
 
         return;
     }
+    const status =
         successful
             ? (
                 command.command_type ===

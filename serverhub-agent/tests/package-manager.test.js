@@ -23,8 +23,15 @@ test("apt actualiza el indice antes de subir paquetes", () => {
   const pasos = crearPlanActualizacion("ubuntu");
 
   assert.equal(pasos.length, 2);
-  assert.deepEqual(pasos[0].args, ["update"]);
+  assert.deepEqual(pasos[0].args, [
+    "update",
+    "-o",
+    "APT::Sandbox::User=root"
+  ]);
   assert.ok(pasos[1].args.includes("upgrade"));
+  // apt necesita forzar root para su sandbox interna.
+  assert.ok(pasos[0].args.includes("APT::Sandbox::User=root"));
+  assert.ok(pasos[1].args.includes("APT::Sandbox::User=root"));
   assert.equal(pasos[1].env.DEBIAN_FRONTEND, "noninteractive");
   assert.equal(pasos[1].env.NEEDRESTART_MODE, "a");
 });
@@ -39,6 +46,25 @@ test("dnf hace una sola actualizacion no interactiva", () => {
 
 test("una familia sin gestor no produce comandos", () => {
   assert.deepEqual(crearPlanActualizacion("arch"), []);
+});
+
+test("las descargas de paquetes tienen una hora de margen", () => {
+  const pasos = [
+    ...crearPlanActualizacion("ubuntu"),
+    ...crearPlanActualizacion("fedora"),
+    ...crearPlanDocker({
+      family: "fedora",
+      codename: "45",
+      architecture: "x64"
+    }).pasos
+  ];
+
+  // Un espejo lento puede pasar de los 20 minutos por defecto (visto
+  // con dnf en la campana real): todos los comandos de paquetes llevan
+  // su propio limite de una hora.
+  for (const paso of pasos) {
+    assert.equal(paso.timeoutMs, 60 * 60 * 1000);
+  }
 });
 
 test("la arquitectura de Node se traduce a la de Docker", () => {
@@ -75,9 +101,10 @@ test("el repositorio apt de Docker lleva arquitectura y codename", () => {
   for (const paquete of PAQUETES_DOCKER) {
     assert.ok(instalacion.args.includes(paquete));
   }
+  assert.ok(instalacion.args.includes("APT::Sandbox::User=root"));
 });
 
-test("el repositorio dnf de Docker usa config-manager", () => {
+test("el repositorio dnf4 de Docker usa config-manager --add-repo", () => {
   const plan = crearPlanDocker({
     family: "fedora",
     codename: "40",
@@ -87,15 +114,57 @@ test("el repositorio dnf de Docker usa config-manager", () => {
   assert.equal(plan.soportado, true);
   assert.equal(plan.archivoRepo, null);
 
+  assert.equal(plan.pasos[0].args.at(-1), "dnf-plugins-core");
+
   const repo = plan.pasos.find(
     (paso) => paso.args.includes("--add-repo")
   );
 
   assert.ok(repo);
+  assert.deepEqual(repo.args.slice(0, 2), ["config-manager", "--add-repo"]);
   assert.match(
     repo.args.at(-1),
     /download\.docker\.com\/linux\/fedora\/docker-ce\.repo$/
   );
+});
+
+test("el repositorio dnf5 de Docker usa config-manager addrepo", () => {
+  const plan = crearPlanDocker({
+    family: "fedora",
+    codename: "45",
+    architecture: "x64"
+  });
+
+  assert.equal(plan.soportado, true);
+  assert.equal(plan.archivoRepo, null);
+  assert.equal(plan.pasos[0].args.at(-1), "dnf5-plugins");
+
+  const repo = plan.pasos.find(
+    (paso) => paso.args.includes("addrepo")
+  );
+
+  assert.ok(repo);
+  assert.deepEqual(repo.args.slice(0, 2), ["config-manager", "addrepo"]);
+  assert.equal(
+    repo.args.at(-1),
+    "--from-repofile=https://download.docker.com/linux/fedora/docker-ce.repo"
+  );
+});
+
+test("dnf5 se detecta por release cuando el codename es textual", () => {
+  const plan = crearPlanDocker({
+    family: "fedora",
+    codename: "Forty Five",
+    release: "45",
+    architecture: "x64"
+  });
+
+  const repo = plan.pasos.find(
+    (paso) => paso.args.includes("addrepo")
+  );
+
+  assert.ok(repo);
+  assert.equal(plan.pasos[0].args.at(-1), "dnf5-plugins");
 });
 
 test("una familia sin repositorio oficial queda fuera", () => {

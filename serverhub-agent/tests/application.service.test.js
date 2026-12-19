@@ -15,7 +15,8 @@ const {
     runContainerCommand,
     buildFromGit,
     generateDeployKey,
-    waitForContainer
+    waitForContainer,
+    DOCKER_BUILD_TIMEOUT_MS
 } =
     require(
         "../src/services/application.service"
@@ -488,6 +489,22 @@ test(
                 () => {}
             ),
             /HTTPS pública de GitHub/
+        );
+    }
+);
+
+test(
+    "un build lento tiene mas de 20 minutos de margen",
+    () => {
+        /*
+         * Un `npm ci && npm run build` dentro de un servidor modesto
+         * se pasaba del limite fijo de 20 min y el despliegue fallaba
+         * con "Tiempo de espera agotado ejecutando docker".
+         */
+        assert.ok(
+            DOCKER_BUILD_TIMEOUT_MS >=
+                60 * 60 * 1000,
+            `esperado >= 60 min, recibido ${DOCKER_BUILD_TIMEOUT_MS}`
         );
     }
 );
