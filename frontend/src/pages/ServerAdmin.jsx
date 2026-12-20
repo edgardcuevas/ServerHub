@@ -18,6 +18,7 @@ import TechnologyPanel from "../components/servers/TechnologyPanel";
 import ServerPreparationPanel from "../components/servers/ServerPreparationPanel";
 import AgentInstallPanel from "../components/servers/AgentInstallPanel";
 import ApplicationPanel from "../components/servers/ApplicationPanel";
+import DatabasePanel from "../components/servers/DatabasePanel";
 
 function formatearRestante(ms) {
   const totalSegundos = Math.max(0, Math.floor(ms / 1000));
@@ -31,6 +32,7 @@ const TABS = [
   { id: "instalacion", label: "Instalación" },
   { id: "preparacion", label: "Preparación" },
   { id: "aplicaciones", label: "Aplicaciones" },
+  { id: "bases-datos", label: "Bases de datos" },
   { id: "servicios", label: "Servicios" },
   { id: "procesos", label: "Procesos" },
   { id: "archivos", label: "Archivos" },
@@ -156,6 +158,9 @@ function ServerAdmin() {
             )}
             {activeTab === "aplicaciones" && (
               <ApplicationPanel serverId={id} adminToken={session.token} />
+            )}
+            {activeTab === "bases-datos" && (
+              <DatabasePanel serverId={id} adminToken={session.token} />
             )}
             {activeTab === "servicios" && <ServiceManager serverId={id} adminToken={session.token} />}
             {activeTab === "procesos" && <ProcessManager serverId={id} adminToken={session.token} />}

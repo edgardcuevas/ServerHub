@@ -55,7 +55,11 @@ const COMANDOS_CON_PROGRESO =
         "PREPARE_SERVER",
         "APP_DEPLOY",
         "APP_LOGS",
-        "APP_GENERATE_DEPLOY_KEY"
+        "APP_GENERATE_DEPLOY_KEY",
+        "DB_CREATE",
+        "DB_BACKUP",
+        "DB_RESTORE",
+        "DB_CONNECT_APPLICATION"
     ]);
 
 /**
@@ -137,7 +141,13 @@ async function ejecutarYCompletar(
             "FAILED";
 
         result = {
-            error: error.message
+            error: error.message,
+            ...(error.safetyBackup
+                ? {
+                    safetyBackup:
+                        error.safetyBackup
+                }
+                : {})
         };
 
         logger.error(

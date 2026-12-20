@@ -88,8 +88,9 @@ se gatea por versión mínima.
 - `DOCUMENTACION.md`: pasos, adaptadores, riesgos y qué hace cada botón.
 - `ARCHITECTURE.md`: flujo comando por paso + eventos.
 - `README.md`: requisitos y resultado esperado.
-- `.env.example`: variables nuevas.
-- Roadmap: fila de Fase 3 con lo validado y lo pendiente (Fedora).
+- `backend/.env.example`: variables nuevas.
+- Roadmap: estado de Fase 3, resultados por distro, desviaciones y
+  validaciones que siguen pendientes.
 
 ## Próximas fases (roadmap)
 
@@ -97,9 +98,16 @@ Objetivo del producto: que una persona sin conocimientos de administración de
 VPS pueda instalar ServerHub, desplegar sus aplicaciones y gestionar bases de
 datos, dominios, SSL y tareas programadas sin tocar la terminal.
 
-Fase 3 queda cerrada en Ubuntu 26.04.1. **La validación en Fedora se aplaza
-hasta el final del proyecto**, para hacer una única pasada de validación real
-con todas las fases terminadas en lugar de repetirla por fase.
+Fase 3 quedó validada en el alcance ejecutado sobre Ubuntu 26.04.1 y Fedora
+Server 45. La campaña del 11 al 19 de diciembre de 2026 confirmó la preparación
+idempotente, las aplicaciones y Compose/rollback en ambas distribuciones; en
+Fedora también confirmó SELinux `Enforcing` aplicado por Docker. El informe
+detallado registra los casos, las correcciones y las desviaciones.
+
+Esta validación no certifica Ubuntu 24.04 ni equivale a la pasada final de
+extremo a extremo del producto. Fedora se probó con 2 GB de RAM (el plan
+original pedía 4 GB). La pasada de humo de Ubuntu con el agente 1.1.12 sigue
+siendo una recomendación, no un bloqueo para el alcance validado.
 
 ### Fase 0 — Instalación sin fricción
 
@@ -166,45 +174,35 @@ El corazón del PaaS. Entidad nueva: **aplicación**, no contenedor suelto.
 - La UI nunca envía comandos de shell: el backend traduce la intención a una
   operación parametrizada y firmada. Sin endpoint de ejecución arbitraria.
 
-### Fase 5 — Bases de datos gestionadas
+### Fase 6 — Primera entrega de bases de datos gestionadas
 
-PostgreSQL y MySQL/MariaDB como contenedores, no como paquetes del sistema.
+El alcance vigente es PostgreSQL 16/17 en un contenedor Linux, con volumen
+persistente, red Docker privada local, sin puerto publicado y backups
+manuales. Solo conecta aplicaciones no-Compose del mismo VPS. No ofrece aún
+servidores dedicados, conexión entre VPS, acceso desde clientes externos,
+retención automática ni migración asistida. Consulta el
+[roadmap de aprovisionamiento](../ServerHub%20%E2%80%94%20Roadmap%20de%20aprovisionamiento.md)
+para el alcance y estado de validación.
 
-- Crear instancia (versión y límite de RAM), crear base, usuario y contraseña.
-- Por defecto sin exposición a Internet: acceso por red interna
-  (`miapp-db:5432`) o túnel.
-- Credenciales y cadena de conexión listas para copiar.
-- Backups programados, restauración y descarga.
-- Adminer/phpPgAdmin bajo demanda como contenedor temporal.
+### Fases 7–11 — Topología y evolución de bases
 
-### Fase 6 — Cron, FTP/SFTP y correo
+- **Fase 7:** perfiles de servidor (completo, aplicaciones, base de datos) y
+  conectividad privada entre VPS del cliente; ServerHub coordina, pero no
+  provee nodos centrales, gateways ni relays. No abrir PostgreSQL a Internet
+  por defecto.
+- **Fase 8:** endurecimiento de producción, backups programados y externos,
+  retención, monitoreo y restauración probada.
+- **Fase 9:** runtime nativo opcional para que Docker no sea requisito
+  universal, sin sobrescribir instalaciones existentes.
+- **Fase 10:** asistente de migración PostgreSQL con preflight, restauración
+  de ensayo, validación y corte reversible.
+- **Fase 11:** replicación y migraciones grandes con una ventana de
+  interrupción medida; no prometer downtime casi cero antes de probarlo.
 
-- **Cron**: tareas por aplicación o por usuario, logs de ejecución,
-  validación de expresión y alerta si falla.
-- **FTP**: SFTP ya está cubierto por SSH y por el gestor de archivos. FTP
-  clásico (vsftpd) queda como opción avanzada, no como valor por defecto.
-- **Correo**: enfoque **SMTP relay** (Resend, Mailgun, SES, Brevo) para que
-  las aplicaciones envíen correo de forma fiable. Los buzones completos
-  (Postfix + Dovecot + DKIM) quedan fuera del alcance inicial por reputación
-  de IP, puerto 25 bloqueado y coste de soporte.
-
-### Fase 7 — Dominios y SSL en la UI
-
-Caddy ya resuelve el TLS; falta la parte guiada.
-
-- Asistente "conectar dominio" con los registros DNS exactos por proveedor
-  (Namecheap, Cloudflare, GoDaddy) y aviso de proxy de Cloudflare.
-- Verificación de propagación y diagnóstico ("tu dominio apunta a X, este
-  servidor es Y").
-- Certificados personalizados, redirects, wildcard y aviso de expiración.
-
-### Fase 8 — Presets por lenguaje
-
-- Detección automática del stack en el repositorio (`package.json`,
-  `requirements.txt`, `composer.json`, `index.php`).
-- Generación de Dockerfile y comando de arranque editables.
-- Plantillas de un clic: Node, Python (Flask/FastAPI/Django), PHP
-  (Laravel/WordPress) y sitio estático.
+Las capacidades de Cron, FTP y correo quedan como backlog independiente,
+sin fase asignada en el roadmap vigente. La gestión de dominios y TLS
+pertenece a la fase de aplicaciones; la funcionalidad existe, aunque algunas
+pruebas reales siguen aplazadas.
 
 ### Transversal a todas las fases
 
@@ -218,13 +216,20 @@ Caddy ya resuelve el TLS; falta la parte guiada.
 
 ### Validación final
 
-Una única pasada con todo terminado:
+La validación de producto completo se hará cuando las fases posteriores estén
+implementadas (es distinta de las pruebas parciales ya realizadas):
 
-- Fedora con SELinux en enforcing.
-- Ubuntu 24.04 (la VM actual es 26.04.1).
-- Flujo completo de extremo a extremo: instalar en un solo comando, preparar,
-  desplegar una aplicación, crear una base de datos, conectar un dominio y
-  emitir el certificado.
+- Repetir el flujo completo en Fedora con SELinux en `Enforcing`; la
+  preparación, aplicaciones y Compose/rollback ya están validados allí.
+- Ubuntu 24.04, además de Ubuntu 26.04.1.
+- Flujo de topología: instalar y preparar VPS separados para aplicación y
+  base de datos, conectarlos por la red privada y verificar persistencia,
+  backup, restauración y bloqueo de acceso no autorizado.
+- Migrar una base PostgreSQL representativa mediante el asistente y demostrar
+  validación previa, corte y rollback. Las migraciones de baja interrupción
+  solo se certifican después de implementar replicación.
+- G4 (repositorio privado real) y el dominio/TLS real siguen aplazados hasta
+  que se retomen expresamente esas pruebas.
 
 ## Riesgos
 
@@ -234,7 +239,9 @@ Una única pasada con todo terminado:
 - **Paquetes que piden reinicio:** se informa; no se reinicia solo.
 - **Agente viejo:** gate de versión, no un fallo a mitad.
 - **Agente que muere a mitad:** job de limpieza y reintento por paso.
-- **Fedora:** SELinux con `:Z`; la prueba se aplaza a la validación final.
+- **Fedora:** validada en Server 45 con SELinux `Enforcing`, Docker con soporte
+  SELinux y volúmenes etiquetados. La campaña usó 2 GB de RAM, por debajo de
+  los 4 GB previstos.
 - **Ejecución de código por diseño:** el despliegue de aplicaciones exige
   permisos de administrador, auditoría y aislamiento por contenedor.
 - **Correo entrante:** el puerto 25 suele estar bloqueado en los VPS; por eso
@@ -242,7 +249,9 @@ Una única pasada con todo terminado:
 - **VPS de 1 GB:** con agente, base de datos y aplicación, la RAM es el recurso
   escaso; de ahí la optimización de la Fase 0.
 - **Caddy como punto único:** si el edge cae, caen todos los dominios.
-- **Un solo servidor:** el diseño no contempla multi-nodo todavía.
+- **Un solo servidor (estado actual):** las apps y bases gestionadas todavía
+  no se conectan entre VPS; la topología multi-nodo está planificada en las
+  fases 7–11 del roadmap.
 
 ## Orden de ejecución
 
@@ -252,10 +261,11 @@ Una única pasada con todo terminado:
 4. 3.3 Backend.
 5. 3.4 Panel.
 6. 3.5 Ubuntu y documentación.
-7. Cierre en Ubuntu; Fedora y Ubuntu 24.04 se validan en la pasada final del
-   proyecto.
+7. Fase 3 validada en Ubuntu 26.04.1 y Fedora Server 45 dentro del alcance
+   probado; Ubuntu 24.04 y la repetición del flujo completo quedan para la
+   validación final del proyecto.
 
-## Resultados de validación real
+## Primera validación real: Ubuntu, 19 de noviembre de 2026
 
 Validado el 19 de noviembre de 2026 sobre una VM Ubuntu 26.04.1 LTS
 ("resolute", 1.7 GB RAM, 12 GB de disco, VirtualBox con NAT en el puerto
@@ -287,10 +297,24 @@ Validado el 19 de noviembre de 2026 sobre una VM Ubuntu 26.04.1 LTS
 - Ubuntu 24.04 no se pudo validar porque la VM disponible es 26.04.1;
   la receta usa el codename real en el repositorio de Docker, por lo que
   no se esperan cambios.
-- Fedora queda pendiente por falta de VM: SELinux se etiqueta con `:Z` en
-  los volúmenes de Caddy y el adaptador `dnf` mantiene el mismo contrato,
-  pero no se ha ejecutado sobre un sistema real. Marcar la fase como
-  terminada requiere esa validación.
+- En este corte Fedora seguía pendiente por falta de VM. Esa situación quedó
+  superada por la campaña real Ubuntu/Fedora del 11 al 19 de diciembre de
+  2026, documentada en
+  `docs/informe-pruebas-reales-ubuntu-fedora.md`.
 - Estado de pruebas al cierre: backend 163 unitarias + 389 integración,
   agente 140 (137 pass, 3 skip), frontend 22, `lint:comments` OK
   (21 ficheros, ningún bloque mayor de 12 líneas).
+
+## Estado actualizado de Fase 3
+
+La campaña posterior obtuvo PASS en preparación e idempotencia para Ubuntu
+26.04.1 y Fedora Server 45, y en aplicaciones y Compose/rollback en ambas.
+Fedora mantuvo SELinux `Enforcing`; Docker reportó soporte SELinux y las
+etiquetas de contenedor y volumen fueron verificadas. El agente final de la
+campaña fue 1.1.12. La matriz completa y las limitaciones vigentes están en
+`docs/informe-pruebas-reales-ubuntu-fedora.md`.
+
+Siguen fuera de esta certificación Ubuntu 24.04 y la pasada final de extremo a
+extremo del producto. La prueba de repo privado (G4) y la de dominio/TLS se
+posponen explícitamente para más adelante; no son validaciones pendientes de
+la preparación de Fase 3.

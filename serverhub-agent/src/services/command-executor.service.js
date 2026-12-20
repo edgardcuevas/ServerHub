@@ -77,6 +77,10 @@ const caddy =
     require(
         "./caddy.service"
     );
+const databaseService =
+    require(
+        "./database.service"
+    );
 
 async function executeCommand(
     command,
@@ -290,6 +294,58 @@ async function executeCommand(
         command.command_type,
         contexto.reportEvent,
         contexto
+    );
+
+        case "DB_CREATE":
+
+    return await databaseService.createDatabase(
+        command.payload || {},
+        contexto.reportEvent
+    );
+
+        case "DB_START":
+        case "DB_STOP":
+        case "DB_RESTART":
+
+    return await databaseService.databaseAction(
+        command.payload || {},
+        command.command_type,
+        contexto.reportEvent
+    );
+
+        case "DB_REMOVE":
+
+    return await databaseService.removeDatabase(
+        command.payload || {},
+        contexto.reportEvent
+    );
+
+        case "DB_BACKUP":
+
+    return await databaseService.backupDatabase(
+        command.payload || {},
+        contexto.reportEvent
+    );
+
+        case "DB_RESTORE":
+
+    return await databaseService.restoreDatabase(
+        command.payload || {},
+        contexto.reportEvent
+    );
+
+        case "DB_CONNECT_APPLICATION":
+
+    return await databaseService.connectApplication(
+        command.payload || {},
+        contexto.reportEvent
+    );
+
+        case "DB_DISCONNECT_APPLICATION":
+
+    return await databaseService.disconnectApplication(
+        command.payload || {},
+        contexto.reportEvent
     );
 
         case "DECOMMISSION":

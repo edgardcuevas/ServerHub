@@ -515,6 +515,25 @@ async function deployImage(
 
     try {
         await runDocker(args);
+        for (
+            const networkName
+            of payload.databaseNetworks || []
+        ) {
+            if (
+                typeof networkName !== "string" ||
+                !/^serverhub-db-\d+$/.test(networkName)
+            ) {
+                throw new Error(
+                    "La red de base de datos no es válida"
+                );
+            }
+            await runDocker([
+                "network",
+                "connect",
+                networkName,
+                temporary
+            ]);
+        }
         await wait(temporary);
     } catch (error) {
         try {

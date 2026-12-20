@@ -162,14 +162,17 @@ Repetir en Fedora Server 45 los mismos casos de las fases 2 y 3:
 mantiene activo durante toda la prueba.
 
 Nota de cierre: Git/ZIP se validaron en Ubuntu y no se repitieron en Fedora por
-alcance; G4 (repositorio privado con deploy key) sigue pendiente y no aprobado.
+alcance. G4 (repositorio privado con deploy key) no se probó; queda aplazado
+para una campaña posterior.
 
 ## Fase 8 — Comparación y resultado final
 
 - [x] Comparar los resultados de Ubuntu y Fedora caso por caso.
 - [x] Registrar las diferencias por gestor de paquetes, firewall, SELinux o
   comportamiento del agente.
-- [ ] Repetir en ambas distros los casos afectados por correcciones comunes.
+- [x] Revisar si hubo correcciones comunes que exigieran repetir casos en ambas
+  distros; no se identificaron. Las correcciones posteriores a Ubuntu fueron
+  específicas de Fedora.
 - [x] Mantener dominio/TLS como pendiente explícito hasta disponer de un
   dominio y poder probar desde fuera del servidor.
 

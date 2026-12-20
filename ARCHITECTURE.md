@@ -66,15 +66,16 @@ El código consulta o escribe estas tablas:
 - `applications`, `deployments`, `env_vars`, `app_domains` y `app_volumes`: aplicaciones por servidor, historial, configuración cifrada, dominios y volúmenes.
 - `server_preparations`: preparaciones por servidor, modo, estado, paso actual, warnings y reinicio pendiente.
 - `server_preparation_steps`: estado, resumen, warnings y error de cada paso.
+- `managed_databases`, `managed_database_backups` y `managed_database_app_access`: instancias PostgreSQL, backups locales y conexiones de aplicaciones.
 - `audit_logs`: eventos y detalles en JSON.
 
 Las migraciones viven en `backend/migrations/` y se aplican a mano con `psql -f`; el backend no las ejecuta al arrancar.
 
 ## Comandos remotos
 
-El backend encola comandos en `agent_commands`; el agente los consulta, ejecuta y completa. Están implementados `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT`, `PREPARE_SERVER`, `APP_DEPLOY`, `APP_GENERATE_DEPLOY_KEY`, `APP_LOGS`, `APP_START`, `APP_STOP`, `APP_RESTART`, `APP_ROLLBACK` y `APP_REMOVE`.
+El backend encola comandos en `agent_commands`; el agente los consulta, ejecuta y completa. Están implementados `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT`, `PREPARE_SERVER`, `APP_DEPLOY`, `APP_GENERATE_DEPLOY_KEY`, `APP_LOGS`, `APP_START`, `APP_STOP`, `APP_RESTART`, `APP_ROLLBACK`, `APP_REMOVE`, `DB_CREATE`, `DB_START`, `DB_STOP`, `DB_RESTART`, `DB_REMOVE`, `DB_BACKUP`, `DB_RESTORE`, `DB_CONNECT_APPLICATION` y `DB_DISCONNECT_APPLICATION`.
 
-Las operaciones de servicio y archivos se exponen bajo `/api/server/:id`. El agente realiza la operación localmente, con soporte para Windows y Unix según el servicio invocado.
+Las operaciones de servicio y archivos se exponen bajo `/api/server/:id`. El agente realiza la operación localmente, con soporte para Windows y Unix según el servicio invocado. La gestión PostgreSQL es una excepción: exige Linux y agente 1.2.0+.
 
 ## Preparación del servidor
 
@@ -84,7 +85,7 @@ El preflight del agente bloquea la mutación si el sistema no es Linux preparabl
 
 La preparación avanza paso a paso al completar cada comando; si un paso falla o se bloquea, se puede reintentar solo ese paso. Un job de limpieza marca como `FAILED` los pasos `RUNNING` que superan `PREPARATION_STEP_TIMEOUT_MS` (30 minutos por defecto), lo que permite reintentar tras la muerte del agente.
 
-El primer `FULL` sobre Ubuntu 26.04.1 LTS instaló Docker CE desde el repositorio oficial, levantó Caddy 2 en los puertos 80/443, activó UFW con el puerto SSH real y creó el usuario `deploy` en el grupo `docker`. Una segunda ejecución completó en 15 segundos sin repetir trabajo. La validación real en Fedora queda pendiente por falta de VM.
+La preparación real se validó en Ubuntu 26.04.1 y Fedora Server 45. En ambas, `FULL` completó los ocho pasos y la segunda ejecución fue idempotente; `docker run --rm hello-world` terminó correctamente. En Fedora, SELinux permaneció en `Enforcing` y Docker aplicó las etiquetas de contenedor y volumen. La campaña también validó aplicaciones y Compose/rollback en ambas distribuciones. Fedora se probó con 2 GB de RAM, por debajo de los 4 GB previstos. Ubuntu 24.04 y la pasada final de extremo a extremo siguen fuera de esta certificación; consulta `docs/informe-pruebas-reales-ubuntu-fedora.md`.
 
 ## Aplicaciones Docker
 
@@ -117,6 +118,50 @@ para Express o Vite cuando no existe uno. El
 enrutado de dominios con Caddy y TLS automático ya está disponible. La migración
 `20261128_phase4_applications.sql` debe aplicarse manualmente antes de usar
 estas rutas.
+
+## PostgreSQL gestionado
+
+La primera entrega permite crear PostgreSQL 16/17 en un contenedor Docker por
+instancia, con volumen persistente, límite de memoria y red `--internal` sin
+puerto publicado. La migración
+`backend/migrations/20261219_phase6_managed_postgresql.sql` crea las tablas de
+instancias, backups y asociaciones. Las contraseñas se cifran en el backend y
+solo se adjuntan al comando de creación cuando el agente las consulta; las
+cadenas de conexión se cifran y se añaden al comando `APP_DEPLOY` en memoria.
+Las aplicaciones no-Compose se conectan a la red privada y reciben
+`SERVERHUB_DATABASE_URL_<id>` en el siguiente despliegue.
+
+Los backups y la restauración son operaciones manuales; el agente guarda
+volcados locales bajo `/var/lib/serverhub/databases/backups`. No hay todavía
+retención automática, programación, soporte MySQL/MariaDB ni prueba real
+end-to-end. La restauración protege la base actual con un backup antes de
+restaurar en una base temporal. La dirección `db-<id>` solo resuelve dentro
+de la red Docker de la misma máquina: no es un endpoint remoto ni público.
+Las operaciones usan la sesión administrativa existente.
+
+## Objetivo de evolución: servidores por función
+
+El diseño objetivo permite usar un VPS completo (apps y DB) o separar
+servidores de aplicaciones y de bases de datos. Esa separación todavía no
+está implementada: las asociaciones actuales exigen el mismo agente y la
+conexión depende de una red Docker local.
+
+La siguiente evolución debe establecer una identidad y un perfil/capacidades
+por servidor, y conectar nodos mediante infraestructura del cliente. ServerHub
+puede coordinar y distribuir configuración autenticada, pero no debe alojar
+gateways, nodos centrales ni relays, ni transportar tráfico de clientes. Una
+opción es configurar peers WireGuard directamente en los VPS del cliente; otra
+es integrarse con una VPN/overlay que el cliente opere o contrate. Las claves
+privadas permanecen en los nodos y el plano de datos no pasa por ServerHub.
+La conexión directa requiere endpoints alcanzables; redes tras NAT o sin
+conectividad directa necesitarán configuración de red del cliente o su propia
+VPN, sin relay de ServerHub. PostgreSQL no se expone a Internet por defecto.
+
+Después se podrá ofrecer un runtime nativo como alternativa a Docker y un
+flujo de migración que inspeccione compatibilidad, pruebe la restauración y
+permita un corte controlado. Las migraciones de gran tamaño con interrupción
+mínima requerirán replicación continua; no se resuelven con un `pg_dump`
+aislado.
 
 ## Tareas y sincronización
 

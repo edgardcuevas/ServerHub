@@ -74,6 +74,10 @@ const applicationRoutes =
     require(
         "./routes/application.routes"
     );
+const databaseRoutes =
+    require(
+        "./routes/database.routes"
+    );
 
 const app = express();
 
@@ -159,6 +163,10 @@ app.use("/api/server", maintenanceRoutes);
 app.use(
     "/api/server/:id/apps",
     applicationRoutes
+);
+app.use(
+    "/api/server/:id/databases",
+    databaseRoutes
 );
 
 /**

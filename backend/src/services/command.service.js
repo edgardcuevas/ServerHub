@@ -1,4 +1,68 @@
 ﻿const pool = require("../config/db");
+const {
+    decryptValue
+} = require("../utils/application-secret.util");
+
+async function attachCommandSecrets(command) {
+    if (!command?.payload) {
+        return command;
+    }
+
+    if (
+        command.command_type === "DB_CREATE" &&
+        command.payload.databaseId
+    ) {
+        const result = await pool.query(
+            `
+            SELECT encrypted_password, password_iv,
+                   password_auth_tag
+            FROM managed_databases
+            WHERE id = $1
+            `,
+            [command.payload.databaseId]
+        );
+        const secret = result.rows[0];
+        if (!secret) {
+            throw new Error(
+                "No se encontró el secreto de la base de datos para provisionarla"
+            );
+        }
+        command.payload = {
+            ...command.payload,
+            password: decryptValue({
+                encrypted_value: secret.encrypted_password,
+                iv: secret.password_iv,
+                auth_tag: secret.password_auth_tag
+            })
+        };
+    }
+
+    if (
+        command.command_type === "APP_DEPLOY" &&
+        command.payload.applicationId
+    ) {
+        const result = await pool.query(
+            `
+            SELECT key, encrypted_value, iv, auth_tag
+            FROM env_vars
+            WHERE application_id = $1
+              AND left(key, 23) = 'SERVERHUB_DATABASE_URL_'
+            `,
+            [command.payload.applicationId]
+        );
+        command.payload.env = {
+            ...(command.payload.env || {}),
+            ...Object.fromEntries(
+                result.rows.map(row => [
+                    row.key,
+                    decryptValue(row)
+                ])
+            )
+        };
+    }
+
+    return command;
+}
 
 async function createCommand(
     agentId,
@@ -84,7 +148,7 @@ async function getPendingCommand(
             "COMMIT"
         );
 
-        return command;
+        return await attachCommandSecrets(command);
 
     } catch (error) {
 
@@ -179,8 +243,11 @@ async function getPendingCommands(
      * comodo: asi el orden no depende de como interprete el
      * planificador la sentencia.
      */
-    return result.rows.sort(
+    const commands = result.rows.sort(
         (a, b) => a.id - b.id
+    );
+    return Promise.all(
+        commands.map(attachCommandSecrets)
     );
 
 }
@@ -189,5 +256,6 @@ module.exports = {
     createCommand,
     getPendingCommand,
     completeCommand,
-    getPendingCommands
+    getPendingCommands,
+    attachCommandSecrets
 };

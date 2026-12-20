@@ -19,8 +19,9 @@ Entorno: VirtualBox en Windows 11, sin dominio ni credenciales reales.
 
 1. **Memoria**: Fedora se configuró con 2 GB porque el host tenía ~2 GB libres
    (el plan pedía 4 GB). Se documenta como desviación del entorno.
-2. **Dominio/TLS**: no hay dominio disponible. Fase 4 queda **PENDIENTE, no
-   aprobada**.
+2. **Dominio/TLS**: no hay dominio disponible. Esta validación queda
+   **PENDIENTE, no aprobada**, y se pospone; no invalida los flujos de
+   preparación, aplicaciones ni Compose ya probados.
 3. **Repositorio privado GitHub**: no hay acceso a un repositorio privado real
    en esta campaña. Caso G4 **PENDIENTE, no aprobado**.
 4. **Edición de fuente**: el panel no permite editar la fuente de una app ya
@@ -292,13 +293,15 @@ Notas de laboratorio:
 
 Evidencia: `logs/git-zip-ubuntu.log` y `logs/git-zip-ubuntu.json`.
 
-### Fase 4 — Dominio y TLS
+### Validación aplazada — Dominio y TLS
 
-Estado: **PENDIENTE** (sin dominio). No se marca como aprobada.
+Estado: **PENDIENTE** (sin dominio). Se validará más adelante y no bloquea los
+resultados aprobados de preparación, aplicaciones y Compose de esta campaña.
 
 ### Fedora Server 45
 
-Estado: **PASS** (instalación, preparación, aplicaciones y Compose; G4 y TLS quedan pendientes).
+Estado: **PASS** (instalación, preparación, aplicaciones y Compose). G4 y
+dominio/TLS no se probaron en esta campaña y quedan aplazados.
 
 Instalación desatendida con kickstart (`fedora/fedora.ks`): el primer intento con
 LVM se colgaba creando el disklabel. Se cambió a `autopart --type=plain` y el

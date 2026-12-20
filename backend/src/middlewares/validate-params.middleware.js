@@ -9,7 +9,9 @@
 const PARAMETROS_ENTEROS = new Set([
     "id",
     "commandId",
-    "applicationId"
+    "applicationId",
+    "databaseId",
+    "backupId"
 ]);
 
 const MENSAJE =
@@ -178,6 +180,14 @@ function validateIdParams() {
  * ya sin el prefijo /api/server del router. :transferId es UUID.
  */
 const ROUTAS_A_VALIDAR = [
+    "/:databaseId",
+    "/:databaseId/retry",
+    "/:databaseId/actions/:action",
+    "/:databaseId/backups",
+    "/:databaseId/applications",
+    "/:databaseId/backups/:backupId/download",
+    "/:databaseId/backups/:backupId/restore",
+    "/:databaseId/applications/:applicationId",
     "/:applicationId/deploy",
     "/:applicationId/zip-upload",
     "/:applicationId/actions/:action",

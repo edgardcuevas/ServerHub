@@ -18,6 +18,7 @@ El sistema esta compuesto por un frontend React/Vite, una API REST Express, Post
 - Exploracion, descarga, subida, creacion de carpetas, renombrado, eliminacion y movimiento de archivos.
 - Ejecucion de comandos mediante una cola consultada por el agente.
 - Preparacion automatizada de servidores Linux (inspect, packages, Docker oficial, servicio, red edge, Caddy, firewall, usuario deploy) con preflight, idempotencia, reintento por paso y log en vivo.
+- Primera entrega de PostgreSQL gestionado para agentes Linux 1.2.0+: contenedor aislado sin puerto publicado, persistencia en volumen, acceso privado desde aplicaciones no-Compose del mismo VPS, backups manuales y restauracion. No admite aún conexiones entre servidores ni desde clientes externos.
 
 ## 3. Arquitectura y flujo
 
@@ -590,7 +591,7 @@ Los canales aceptan `type` `email`, `webhook` o `telegram`. En la respuesta, el 
 | POST | `/api/agent/commands/complete` | Agente firmado |
 | GET | `/api/agent/commands/download/:id` | JWT y propiedad del servidor |
 
-Los tipos implementados son `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT`, `PREPARE_SERVER`, `APP_DEPLOY`, `APP_GENERATE_DEPLOY_KEY`, `APP_PREPARE_ZIP_UPLOAD`, `APP_LOGS`, `APP_START`, `APP_STOP`, `APP_RESTART`, `APP_ROLLBACK` y `APP_REMOVE`.
+Los tipos implementados incluyen `PING`, `LIST_PROCESSES`, `GET_PROCESS_DETAILS`, `GET_PROCESS_TREE`, `CLASSIFY_PROCESS`, `KILL_PROCESS`, `START_PROCESS`, `LIST_SERVICES`, `GET_SERVICE_DETAILS`, `START_SERVICE`, `STOP_SERVICE`, `RESTART_SERVICE`, `FILE_BROWSER`, `SEARCH_FILES`, `DOWNLOAD_FILE`, `UPLOAD_FILE`, `CREATE_FOLDER`, `RENAME_FILE`, `DELETE_FILE`, `MOVE_FILE`, `REBOOT_SERVER`, `GET_TECHNOLOGY_DISCOVERY`, `DOWNLOAD_STREAM`, `UPLOAD_STREAM`, `UPDATE_AGENT`, `PREPARE_SERVER`, `APP_DEPLOY`, `APP_GENERATE_DEPLOY_KEY`, `APP_PREPARE_ZIP_UPLOAD`, `APP_LOGS`, `APP_START`, `APP_STOP`, `APP_RESTART`, `APP_ROLLBACK`, `APP_REMOVE`, `DB_CREATE`, `DB_START`, `DB_STOP`, `DB_RESTART`, `DB_REMOVE`, `DB_BACKUP`, `DB_RESTORE`, `DB_CONNECT_APPLICATION` y `DB_DISCONNECT_APPLICATION`.
 
 La Fase 4 permite crear aplicaciones desde una imagen Docker, repositorios
 de GitHub públicos (HTTPS) y privados (SSH), ZIP o texto Docker Compose.
@@ -613,6 +614,43 @@ los editores del panel y se aplican en el siguiente despliegue.
 Para habilitar la función, aplica manualmente
 `backend/migrations/20261128_phase4_applications.sql` antes de iniciar el
 backend.
+
+### Bases de datos gestionadas (primera entrega)
+
+La primera entrega administra PostgreSQL 16 y 17 en agentes Linux con
+ServerHub Agent 1.2.0 o superior. Cada instancia usa un contenedor, volumen y
+red Docker interna propios; no publica el puerto 5432 en el host. La memoria
+se limita a `256m`, `512m`, `1g` o `2g`. Los datos sobreviven al reinicio del
+contenedor mediante el volumen administrado.
+
+Las rutas de bases de datos cuelgan de
+`/api/server/:id/databases` y requieren JWT y sesion administrativa. Permiten
+listar/crear, reintentar o eliminar instancias, iniciar/detener/reiniciar,
+crear y descargar backups, restaurar, y conectar/desconectar aplicaciones.
+La migracion manual requerida es
+`backend/migrations/20261219_phase6_managed_postgresql.sql`.
+
+La contraseña se genera automáticamente y se almacena cifrada en el backend.
+La cadena de conexión se muestra una sola vez al crear la instancia y se
+mantiene cifrada para inyectarse en el siguiente despliegue de la aplicación.
+La cadena usa un nombre Docker privado y solo sirve para aplicaciones
+no-Compose conectadas a la red Docker de esa base en el mismo VPS; no es un
+endpoint público ni sirve desde otro servidor. Compose aún no está admitido.
+Tras conectar una app, hay que redesplegarla para aplicar la variable
+`SERVERHUB_DATABASE_URL_<id>`.
+
+Los backups se ejecutan manualmente y quedan en el servidor bajo
+`/var/lib/serverhub/databases/backups`; se pueden descargar desde el panel.
+Restaurar crea primero un backup de seguridad y usa una base temporal antes
+de sustituir la base activa. Todavía no hay programación, retención
+automática, MySQL/MariaDB ni validación end-to-end en servidores reales.
+Tampoco existe todavía un perfil de servidor dedicado a bases de datos, una
+red privada entre VPS ni un asistente para migrar bases existentes. ServerHub
+no proveerá VPS, gateways VPN ni relays: la futura conectividad multi-VPS se
+configurará sobre infraestructura del cliente (peers directos o VPN propia).
+El plan para separar servidores de aplicaciones y datos y facilitar
+migraciones graduales está en el
+[roadmap de aprovisionamiento](ServerHub%20%E2%80%94%20Roadmap%20de%20aprovisionamiento.md).
 
 ## 11. Interfaz frontend
 
@@ -637,3 +675,4 @@ La sesion no se guarda en `localStorage`. `frontend/src/services/apiClient.js` c
 - Las pruebas de integracion del backend requieren una base PostgreSQL dedicada configurada en `DATABASE_URL_TEST`.
 - El frontend no expone en sus rutas actuales todas las operaciones de archivos, servicios y comandos disponibles en la API.
 - El proxy inverso no se detecta automaticamente: el operador debe ajustar `TRUST_PROXY` a su topologia.
+- La primera entrega de bases de datos gestionadas requiere PostgreSQL 16/17, Linux, agente 1.2.0+ y aplicar manualmente la migración indicada. Solo conecta aplicaciones del mismo VPS por red Docker privada; no ofrece acceso de clientes externos ni conectividad entre servidores. Los backups no se programan ni se depuran automáticamente; la ejecución real de creación, conexión, reinicio, backup y restauración en Ubuntu/Fedora sigue pendiente.

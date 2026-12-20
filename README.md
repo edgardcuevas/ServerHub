@@ -17,6 +17,7 @@ Sistema web para registrar, monitorear y administrar servidores mediante un agen
 - Gestión remota de servicios y archivos mediante comandos ejecutados por el agente.
 - Preparación automatizada de servidores Linux (Docker CE desde su repositorio oficial, Caddy en 80/443, UFW/firewalld, usuario `deploy`) con preflight, idempotencia y reintento por paso.
 - Aplicaciones desde imágenes Docker, repositorios GitHub públicos/privados o ZIP local (hasta 100 MiB, con `Dockerfile` en la raíz); deploy keys de solo lectura para repos privados, healthchecks con promoción segura y builds/logs consultables desde el panel.
+- Primera entrega de PostgreSQL gestionado en Linux: instancia Docker aislada, red privada para aplicaciones del mismo VPS, volumen persistente, backups manuales y restauración. La conectividad entre VPS y el acceso de clientes externos aún no están disponibles.
 
 ## Arquitectura
 
@@ -149,6 +150,8 @@ Otras distribuciones con `systemd` pueden funcionar, pero no se validan. En Wind
 | POST | `/api/notification-channels/:id/test` | Enviar una notificación de prueba |
 | GET/POST | `/api/server/:id/maintenance-windows` | Listar o crear ventanas de mantenimiento |
 | DELETE | `/api/server/:id/maintenance-windows/:windowId` | Eliminar una ventana |
+| GET/POST | `/api/server/:id/databases` | Listar o crear instancias PostgreSQL gestionadas |
+| POST/DELETE | `/api/server/:id/databases/:databaseId/...` | Operaciones, conexiones con aplicaciones, backups y restauración |
 
 La lista completa está en [DOCUMENTACION.md](DOCUMENTACION.md).
 
@@ -163,6 +166,7 @@ pruebas con el esquema ya aplicado. En CI corren en serie porque comparten la ba
 
 - No hay un esquema base completo ni datos iniciales. `backend/migrations/` contiene solo migraciones de cambios concretos y se aplican a mano; las tablas base deben existir en PostgreSQL. La feature de Alertas 2.0 requiere aplicar `backend/migrations/20261024_alerting.sql` (umbrales, canales, cola y ventanas) tanto en la base real como en la de pruebas.
 - No hay configuración Docker implementada.
+- La primera entrega de PostgreSQL requiere aplicar manualmente `backend/migrations/20261219_phase6_managed_postgresql.sql` y usar un agente Linux versión 1.2.0 o superior. Solo PostgreSQL 16/17 está disponible; las apps deben estar en el mismo VPS y usar Docker. No hay conectividad entre VPS, acceso externo a la base, backups programados ni retención automática; la validación end-to-end en servidores reales sigue pendiente. El objetivo futuro de servidores dedicados y migraciones se describe en el [roadmap](ServerHub%20%E2%80%94%20Roadmap%20de%20aprovisionamiento.md).
 - El frontend expone login, registro, dashboard, listado/detalle de servidores y generación de claves; la API contiene además operaciones remotas para servicios, archivos y comandos.
 - Backend y agente tienen suites de pruebas (`npm test`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e`). El frontend tiene pruebas de las utilidades y del cliente HTTP (`npm test`) y se valida además con `npm run build` y `npm run lint`.
 

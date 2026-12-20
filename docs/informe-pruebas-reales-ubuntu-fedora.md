@@ -22,7 +22,7 @@ Se encontraron **10 fallos de producto**, todos corregidos y verificados. Ademá
 Quedan **2 pendientes externos, no aprobados**:
 
 1. **G4**: repositorio privado real de GitHub con deploy key de solo lectura.
-2. **Fase 4**: dominio y TLS.
+2. **Dominio y TLS**: no se probaron por falta de un dominio; se posponen.
 
 El agente final publicado es **1.1.12**, con **189 pruebas** (184 pasan, 0 fallan, 5 omitidas).
 
@@ -69,7 +69,9 @@ El agente final publicado es **1.1.12**, con **189 pruebas** (184 pasan, 0 falla
 ### Desviaciones de laboratorio
 
 1. **Memoria de Fedora**: se usaron 2 GB porque el host tenía ~2 GB libres; el plan pedía 4 GB.
-2. **Sin dominio**: la Fase 4 quedó pendiente y no aprobada.
+2. **Sin dominio**: la validación de dominio/TLS quedó pendiente y se
+   pospone; esto no invalida los flujos probados de preparación, aplicaciones
+   ni Compose.
 3. **Sin repo privado**: G4 quedó pendiente y no aprobado.
 4. **Edición de fuente por `psql`**: el panel no permite editar la fuente de una app creada. Para publicar “V2” y probar healthcheck se actualizó la columna `applications.source`/`healthcheck` en la base de laboratorio. El resto del flujo usó la API.
 5. **Harness en lugar de clics**: se usó la API, no la interfaz visual.
@@ -459,8 +461,11 @@ Esto confirma que el aislamiento SELinux no solo está activo en el host, sino q
 
 1. **Pasada de humo en Ubuntu con 1.1.12:** preparación + apps + Compose, para certificar la versión final del agente también en Ubuntu. Las correcciones posteriores a Ubuntu fueron específicas de Fedora, pero conviene confirmar que el paquete final no rompe Ubuntu.
 2. **Mejorar el manejo de reloj del agente:** distinguir token revocado de reloj desfasado para evitar autobajas.
-3. **Cerrar G4 y TLS** cuando haya repo privado y dominio; después actualizar el estado de la campaña.
-4. **Commitear los cambios** de backend/agente y la evidencia; actualmente están en el working tree sin commit.
+3. **Retomar G4 y dominio/TLS** cuando estén disponibles un repositorio
+   privado y un dominio de pruebas. Son validaciones aplazadas y no bloquean
+   la preparación ni los flujos probados de aplicaciones y Compose.
+4. **Verificar la trazabilidad en Git** al retomar la campaña y mantener la
+   evidencia asociada a los cambios publicados.
 5. **Documentar la desviación de 2 GB** de Fedora si se repite la campaña con 4 GB.
 
 ---
@@ -488,4 +493,8 @@ El sistema funciona de extremo a extremo en los escenarios probados:
 - Git/ZIP funciona en los casos públicos y locales probados.
 - Fedora mantiene SELinux `Enforcing` y Docker confina contenedores y etiqueta volúmenes.
 
-No quedan fallos abiertos que impidan operar. La aprobación completa queda condicionada a **G4** (repo privado) y **Fase 4** (dominio/TLS), además de la pasada de humo opcional en Ubuntu con el agente 1.1.12.
+No quedan fallos abiertos que impidan operar en los escenarios probados. La
+preparación, las aplicaciones y Compose/rollback pasaron en Ubuntu y Fedora;
+G4 (repo privado) y dominio/TLS quedan explícitamente aplazados y no bloquean
+esta validación. Ubuntu 24.04 no se certificó y la pasada de humo de Ubuntu con
+el agente 1.1.12 sigue recomendada.

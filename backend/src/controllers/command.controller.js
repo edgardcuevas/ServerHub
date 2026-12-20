@@ -34,6 +34,10 @@ const applicationService =
     require(
         "../services/application.service"
     );
+const databaseService =
+    require(
+        "../services/database.service"
+    );
 
 async function getPendingCommand(
     req,
@@ -120,6 +124,16 @@ async function completeCommand(
             ].includes(command.command_type)
         ) {
             await applicationService
+                .handleCommandCompletion(
+                    command
+                );
+        }
+
+        if (
+            command &&
+            command.command_type.startsWith("DB_")
+        ) {
+            await databaseService
                 .handleCommandCompletion(
                     command
                 );

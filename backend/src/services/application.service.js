@@ -577,6 +577,16 @@ async function createApplication(
                         `Variable de entorno no válida: ${key}`
                     );
                 }
+                if (
+                    key.startsWith(
+                        "SERVERHUB_DATABASE_URL_"
+                    )
+                ) {
+                    throw httpError(
+                        400,
+                        "El prefijo SERVERHUB_DATABASE_URL_ está reservado para las conexiones gestionadas"
+                    );
+                }
 
                 const secret =
                     encryptValue(value);
@@ -674,6 +684,7 @@ async function getEnvPayload(applicationId) {
             SELECT *
             FROM env_vars
             WHERE application_id = $1
+              AND left(key, 23) <> 'SERVERHUB_DATABASE_URL_'
             `,
             [applicationId]
         );
@@ -683,6 +694,25 @@ async function getEnvPayload(applicationId) {
             row.key,
             decryptValue(row)
         ])
+    );
+}
+
+async function getDatabaseNetworks(applicationId) {
+    const result = await pool.query(
+        `
+        SELECT db.network_name
+        FROM managed_database_app_access access
+        INNER JOIN managed_databases db
+            ON db.id = access.managed_database_id
+        WHERE access.application_id = $1
+          AND access.status = 'CONNECTED'
+          AND db.status = 'RUNNING'
+        ORDER BY db.id
+        `,
+        [applicationId]
+    );
+    return result.rows.map(
+        row => row.network_name
     );
 }
 
@@ -793,8 +823,19 @@ async function deployApplication(
 
     const env =
         await getEnvPayload(application.id);
+    const deploymentEnv =
+        Object.fromEntries(
+            Object.entries(env).filter(
+                ([key]) =>
+                    !key.startsWith(
+                        "SERVERHUB_DATABASE_URL_"
+                    )
+            )
+        );
     const volumes =
         await getVolumePayload(application.id);
+    const databaseNetworks =
+        await getDatabaseNetworks(application.id);
 
     const command =
         await commandService.createCommand(
@@ -829,8 +870,9 @@ async function deployApplication(
                         .previous_container_name,
                 previousStatus:
                     application.status,
-                env,
-                volumes
+                env: deploymentEnv,
+                volumes,
+                databaseNetworks
             }
         );
 
@@ -1053,6 +1095,7 @@ async function replaceApplicationEnv(
             `
             DELETE FROM env_vars
             WHERE application_id = $1
+              AND left(key, 23) <> 'SERVERHUB_DATABASE_URL_'
             `,
             [applicationId]
         );
@@ -1069,6 +1112,16 @@ async function replaceApplicationEnv(
                 throw httpError(
                     400,
                     `Variable de entorno no válida: ${key}`
+                );
+            }
+            if (
+                key.startsWith(
+                    "SERVERHUB_DATABASE_URL_"
+                )
+            ) {
+                throw httpError(
+                    400,
+                    "El prefijo SERVERHUB_DATABASE_URL_ está reservado para las conexiones gestionadas"
                 );
             }
 
